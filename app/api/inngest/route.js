@@ -1,8 +1,20 @@
-import { inngest } from "@/lib/inngest/client";
-import { checkBudgetAlerts, generateMonthlyReports, processRecurringTransaction, triggerRecurringTransactions } from "@/lib/inngest/functions";
-import { serve } from "inngest/next";
+export async function GET() {
+  return Response.json(
+    { ok: false, message: "Inngest webhook is not configured yet." },
+    { status: 501 }
+  );
+}
 
-export const { GET, POST, PUT } = serve({
-  client: inngest,
-  functions: [checkBudgetAlerts, triggerRecurringTransactions, processRecurringTransaction, generateMonthlyReports],
-});
+export async function POST() {
+  return Response.json(
+    { ok: false, message: "Inngest webhook is not configured yet." },
+    { status: 501 }
+  );
+}
+
+export async function PUT() {
+  return Response.json(
+    { ok: false, message: "Inngest webhook is not configured yet." },
+    { status: 501 }
+  );
+}

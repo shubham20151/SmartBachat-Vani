@@ -1,6 +1,6 @@
-import { seedTransactions } from "@/actions/seed";
-
-export async function GET(){
-    const result = await seedTransactions();
-    return Response.json(result);
+export async function GET() {
+  return Response.json(
+    { ok: false, message: "Seed endpoint is not configured yet." },
+    { status: 501 }
+  );
 }
