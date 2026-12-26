@@ -255,10 +255,17 @@ export async function getUserTransactions(query = {}) {
 }
 
 // Scan Receipt using Sarvam Document AI (+ Sarvam-105B fallback normalization)
-export async function scanReceipt(file) {
+export async function scanReceipt(input) {
   try {
     const { userId } = await auth();
-    if (!userId) throw new Error("Unauthorized");
+    if (!userId) {
+      return { success: false, error: "Unauthorized. Please sign in again." };
+    }
+
+    const file = input instanceof FormData ? input.get("file") : input;
+    if (!file || typeof file.arrayBuffer !== "function") {
+      return { success: false, error: "No valid bill file received." };
+    }
 
     const receiptSchema = {
       type: "object",
@@ -272,6 +279,7 @@ export async function scanReceipt(file) {
     };
 
     let extracted = null;
+    let extractErrorMessage = null;
 
     // 1. Try Sarvam Document AI structured extract first
     try {
@@ -285,6 +293,7 @@ export async function scanReceipt(file) {
         extracted = candidate;
       }
     } catch (extractError) {
+      extractErrorMessage = extractError.message;
       console.warn(
         "Sarvam Document AI extract unavailable, falling back to parse + chat:",
         extractError.message
@@ -306,6 +315,15 @@ export async function scanReceipt(file) {
             parsedDoc?.text ||
             parsedDoc?.content ||
             JSON.stringify(parsedDoc);
+
+      if (!docText || !String(docText).trim()) {
+        return {
+          success: false,
+          error:
+            extractErrorMessage ||
+            "Sarvam Document AI returned empty text for this file.",
+        };
+      }
 
       const llmReply = await chatWithSarvam(
         [
@@ -337,7 +355,10 @@ ${String(docText).slice(0, 6000)}`,
 
     const amount = parseFloat(extracted.amount);
     if (!Number.isFinite(amount)) {
-      throw new Error("Could not detect total amount on this receipt.");
+      return {
+        success: false,
+        error: "Could not detect total amount on this receipt.",
+      };
     }
 
     const parsedDate = extracted.date ? new Date(extracted.date) : new Date();
@@ -346,15 +367,22 @@ ${String(docText).slice(0, 6000)}`,
       : parsedDate;
 
     return {
-      amount,
-      date: safeDate,
-      description: extracted.description || extracted.merchantName || "Receipt expense",
-      category: extracted.category || "other-expense",
-      merchantName: extracted.merchantName || "",
+      success: true,
+      data: {
+        amount,
+        date: safeDate.toISOString(),
+        description:
+          extracted.description || extracted.merchantName || "Receipt expense",
+        category: extracted.category || "other-expense",
+        merchantName: extracted.merchantName || "",
+      },
     };
   } catch (error) {
     console.error("Error scanning receipt with Sarvam:", error);
-    throw new Error(error.message || "Failed to scan receipt");
+    return {
+      success: false,
+      error: error.message || "Failed to scan receipt with Sarvam AI.",
+    };
   }
 }
 
