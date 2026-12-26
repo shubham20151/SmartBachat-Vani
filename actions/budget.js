@@ -4,7 +4,7 @@ import { db } from "@/lib/prisma";
 import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 
-export async function getCurrentBudget(accountId) {
+export async function getCurrentBudget(accountId = null) {
   try {
     const { userId } = await auth();
     if (!userId) throw new Error("Unauthorized");
@@ -23,7 +23,7 @@ export async function getCurrentBudget(accountId) {
       },
     });
 
-    // Get current month's expenses
+    // Get current month's expenses across all transactions
     const currentDate = new Date();
     const startOfMonth = new Date(
       currentDate.getFullYear(),
@@ -33,7 +33,11 @@ export async function getCurrentBudget(accountId) {
     const endOfMonth = new Date(
       currentDate.getFullYear(),
       currentDate.getMonth() + 1,
-      0
+      0,
+      23,
+      59,
+      59,
+      999
     );
 
     const expenses = await db.transaction.aggregate({
@@ -44,7 +48,7 @@ export async function getCurrentBudget(accountId) {
           gte: startOfMonth,
           lte: endOfMonth,
         },
-        accountId,
+        ...(accountId ? { accountId } : {}),
       },
       _sum: {
         amount: true,

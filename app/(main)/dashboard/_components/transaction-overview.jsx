@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import {
   PieChart,
   Pie,
@@ -12,15 +11,9 @@ import {
 import { format } from "date-fns";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { categoryNames, isEssentialCategory } from "@/data/categories";
 
 const COLORS = [
   "#FF6B6B",
@@ -32,24 +25,15 @@ const COLORS = [
   "#9FA8DA",
 ];
 
-export function DashboardOverview({ accounts, transactions }) {
-  const [selectedAccountId, setSelectedAccountId] = useState(
-    accounts.find((a) => a.isDefault)?.id || accounts[0]?.id
-  );
-
-  // Filter transactions for selected account
-  const accountTransactions = transactions.filter(
-    (t) => t.accountId === selectedAccountId
-  );
-
-  // Get recent transactions (last 5)
-  const recentTransactions = accountTransactions
+export function DashboardOverview({ transactions = [] }) {
+  // Get recent transactions (last 5) across all spend
+  const recentTransactions = [...transactions]
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .slice(0, 5);
 
   // Calculate expense breakdown for current month
   const currentDate = new Date();
-  const currentMonthExpenses = accountTransactions.filter((t) => {
+  const currentMonthExpenses = transactions.filter((t) => {
     const transactionDate = new Date(t.date);
     return (
       t.type === "EXPENSE" &&
@@ -71,7 +55,7 @@ export function DashboardOverview({ accounts, transactions }) {
   // Format data for pie chart
   const pieChartData = Object.entries(expensesByCategory).map(
     ([category, amount]) => ({
-      name: category,
+      name: categoryNames[category] || category,
       value: amount,
     })
   );
@@ -84,21 +68,6 @@ export function DashboardOverview({ accounts, transactions }) {
           <CardTitle className="text-base font-normal">
             Recent Transactions
           </CardTitle>
-          <Select
-            value={selectedAccountId}
-            onValueChange={setSelectedAccountId}
-          >
-            <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="Select account" />
-            </SelectTrigger>
-            <SelectContent>
-              {accounts.map((account) => (
-                <SelectItem key={account.id} value={account.id}>
-                  {account.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
@@ -107,38 +76,52 @@ export function DashboardOverview({ accounts, transactions }) {
                 No recent transactions
               </p>
             ) : (
-              recentTransactions.map((transaction) => (
-                <div
-                  key={transaction.id}
-                  className="flex items-center justify-between"
-                >
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium leading-none">
-                      {transaction.description || "Untitled Transaction"}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {format(new Date(transaction.date), "PP")}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={cn(
-                        "flex items-center",
-                        transaction.type === "EXPENSE"
-                          ? "text-red-500"
-                          : "text-green-500"
-                      )}
-                    >
-                      {transaction.type === "EXPENSE" ? (
-                        <ArrowDownRight className="mr-1 h-4 w-4" />
-                      ) : (
-                        <ArrowUpRight className="mr-1 h-4 w-4" />
-                      )}
-                      ${transaction.amount.toFixed(2)}
+              recentTransactions.map((transaction) => {
+                const isNonEssential =
+                  transaction.type === "EXPENSE" &&
+                  !isEssentialCategory(transaction.category);
+                return (
+                  <div
+                    key={transaction.id}
+                    className="flex items-center justify-between"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium leading-none">
+                          {transaction.description ||
+                            categoryNames[transaction.category] ||
+                            "Untitled Transaction"}
+                        </p>
+                        {isNonEssential && (
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 border border-rose-200">
+                            Non-essential
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {format(new Date(transaction.date), "PP")}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={cn(
+                          "flex items-center font-medium",
+                          transaction.type === "EXPENSE"
+                            ? "text-red-500"
+                            : "text-green-500"
+                        )}
+                      >
+                        {transaction.type === "EXPENSE" ? (
+                          <ArrowDownRight className="mr-1 h-4 w-4" />
+                        ) : (
+                          <ArrowUpRight className="mr-1 h-4 w-4" />
+                        )}
+                        ₹{transaction.amount.toFixed(2)}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </CardContent>
@@ -167,7 +150,7 @@ export function DashboardOverview({ accounts, transactions }) {
                     outerRadius={80}
                     fill="#8884d8"
                     dataKey="value"
-                    label={({ name, value }) => `${name}: $${value.toFixed(2)}`}
+                    label={({ name, value }) => `${name}: ₹${value.toFixed(0)}`}
                   >
                     {pieChartData.map((entry, index) => (
                       <Cell
@@ -177,7 +160,7 @@ export function DashboardOverview({ accounts, transactions }) {
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(value) => `$${value.toFixed(2)}`}
+                    formatter={(value) => `₹${value.toFixed(2)}`}
                     contentStyle={{
                       backgroundColor: "hsl(var(--popover))",
                       border: "1px solid hsl(var(--border))",

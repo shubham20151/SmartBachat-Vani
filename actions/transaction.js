@@ -57,26 +57,47 @@ export async function createTransaction(data) {
       throw new Error("User not found");
     }
 
-    const account = await db.account.findUnique({
-      where: {
-        id: data.accountId,
-        userId: user.id,
-      },
-    });
-
+    // Auto-resolve a hidden default wallet so users never have to manage accounts
+    let account = null;
+    if (data.accountId) {
+      account = await db.account.findUnique({
+        where: {
+          id: data.accountId,
+          userId: user.id,
+        },
+      });
+    }
     if (!account) {
-      throw new Error("Account not found");
+      account =
+        (await db.account.findFirst({
+          where: { userId: user.id, isDefault: true },
+        })) ||
+        (await db.account.findFirst({
+          where: { userId: user.id },
+        }));
+    }
+    if (!account) {
+      account = await db.account.create({
+        data: {
+          name: "Main Wallet",
+          type: "CURRENT",
+          balance: 0,
+          isDefault: true,
+          userId: user.id,
+        },
+      });
     }
 
     // Calculate new balance
     const balanceChange = data.type === "EXPENSE" ? -data.amount : data.amount;
     const newBalance = account.balance.toNumber() + balanceChange;
 
-    // Create transaction and update account balance
+    // Create transaction and update wallet balance
     const transaction = await db.$transaction(async (tx) => {
       const newTransaction = await tx.transaction.create({
         data: {
           ...data,
+          accountId: account.id,
           userId: user.id,
           nextRecurringDate:
             data.isRecurring && data.recurringInterval
@@ -86,7 +107,7 @@ export async function createTransaction(data) {
       });
 
       await tx.account.update({
-        where: { id: data.accountId },
+        where: { id: account.id },
         data: { balance: newBalance },
       });
 
@@ -159,7 +180,9 @@ export async function updateTransaction(id, data) {
 
     const netBalanceChange = newBalanceChange - oldBalanceChange;
 
-    // Update transaction and account balance in a transaction
+    const targetAccountId = data.accountId || originalTransaction.accountId;
+
+    // Update transaction and wallet balance in a transaction
     const transaction = await db.$transaction(async (tx) => {
       const updated = await tx.transaction.update({
         where: {
@@ -168,6 +191,7 @@ export async function updateTransaction(id, data) {
         },
         data: {
           ...data,
+          accountId: targetAccountId,
           nextRecurringDate:
             data.isRecurring && data.recurringInterval
               ? calculateNextRecurringDate(data.date, data.recurringInterval)
@@ -177,7 +201,7 @@ export async function updateTransaction(id, data) {
 
       // Update account balance
       await tx.account.update({
-        where: { id: data.accountId },
+        where: { id: targetAccountId },
         data: {
           balance: {
             increment: netBalanceChange,
@@ -189,7 +213,7 @@ export async function updateTransaction(id, data) {
     });
 
     revalidatePath("/dashboard");
-    revalidatePath(`/account/${data.accountId}`);
+    revalidatePath(`/account/${targetAccountId}`);
 
     return { success: true, data: serializeAmount(transaction) };
   } catch (error) {

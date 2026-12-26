@@ -48,6 +48,7 @@ export const defaultCategories = [
     id: "housing",
     name: "Housing",
     type: "EXPENSE",
+    essential: true,
     color: "#ef4444", // red-500
     icon: "Home",
     subcategories: ["Rent", "Mortgage", "Property Tax", "Maintenance"],
@@ -56,6 +57,7 @@ export const defaultCategories = [
     id: "transportation",
     name: "Transportation",
     type: "EXPENSE",
+    essential: true,
     color: "#f97316", // orange-500
     icon: "Car",
     subcategories: ["Fuel", "Public Transport", "Maintenance", "Parking"],
@@ -64,6 +66,7 @@ export const defaultCategories = [
     id: "groceries",
     name: "Groceries",
     type: "EXPENSE",
+    essential: true,
     color: "#84cc16", // lime-500
     icon: "Shopping",
   },
@@ -71,6 +74,7 @@ export const defaultCategories = [
     id: "utilities",
     name: "Utilities",
     type: "EXPENSE",
+    essential: true,
     color: "#06b6d4", // cyan-500
     icon: "Zap",
     subcategories: ["Electricity", "Water", "Gas", "Internet", "Phone"],
@@ -79,14 +83,16 @@ export const defaultCategories = [
     id: "entertainment",
     name: "Entertainment",
     type: "EXPENSE",
+    essential: false,
     color: "#8b5cf6", // violet-500
     icon: "Film",
     subcategories: ["Movies", "Games", "Streaming Services"],
   },
   {
     id: "food",
-    name: "Food",
+    name: "Food & Dining",
     type: "EXPENSE",
+    essential: false,
     color: "#f43f5e", // rose-500
     icon: "UtensilsCrossed",
   },
@@ -94,6 +100,7 @@ export const defaultCategories = [
     id: "shopping",
     name: "Shopping",
     type: "EXPENSE",
+    essential: false,
     color: "#ec4899", // pink-500
     icon: "ShoppingBag",
     subcategories: ["Clothing", "Electronics", "Home Goods"],
@@ -102,6 +109,7 @@ export const defaultCategories = [
     id: "healthcare",
     name: "Healthcare",
     type: "EXPENSE",
+    essential: true,
     color: "#14b8a6", // teal-500
     icon: "HeartPulse",
     subcategories: ["Medical", "Dental", "Pharmacy", "Insurance"],
@@ -110,6 +118,7 @@ export const defaultCategories = [
     id: "education",
     name: "Education",
     type: "EXPENSE",
+    essential: true,
     color: "#6366f1", // indigo-500
     icon: "GraduationCap",
     subcategories: ["Tuition", "Books", "Courses"],
@@ -118,6 +127,7 @@ export const defaultCategories = [
     id: "personal",
     name: "Personal Care",
     type: "EXPENSE",
+    essential: false,
     color: "#d946ef", // fuchsia-500
     icon: "Smile",
     subcategories: ["Haircut", "Gym", "Beauty"],
@@ -126,6 +136,7 @@ export const defaultCategories = [
     id: "travel",
     name: "Travel",
     type: "EXPENSE",
+    essential: false,
     color: "#0ea5e9", // sky-500
     icon: "Plane",
   },
@@ -133,6 +144,7 @@ export const defaultCategories = [
     id: "insurance",
     name: "Insurance",
     type: "EXPENSE",
+    essential: true,
     color: "#64748b", // slate-500
     icon: "Shield",
     subcategories: ["Life", "Home", "Vehicle"],
@@ -141,6 +153,7 @@ export const defaultCategories = [
     id: "gifts",
     name: "Gifts & Donations",
     type: "EXPENSE",
+    essential: false,
     color: "#f472b6", // pink-400
     icon: "Gift",
   },
@@ -148,6 +161,7 @@ export const defaultCategories = [
     id: "bills",
     name: "Bills & Fees",
     type: "EXPENSE",
+    essential: true,
     color: "#fb7185", // rose-400
     icon: "Receipt",
     subcategories: ["Bank Fees", "Late Fees", "Service Charges"],
@@ -156,6 +170,7 @@ export const defaultCategories = [
     id: "other-expense",
     name: "Other Expenses",
     type: "EXPENSE",
+    essential: false,
     color: "#94a3b8", // slate-400
     icon: "MoreHorizontal",
   },
@@ -165,3 +180,18 @@ export const categoryColors = defaultCategories.reduce((acc, category) => {
   acc[category.id] = category.color;
   return acc;
 }, {});
+
+export const categoryNames = defaultCategories.reduce((acc, category) => {
+  acc[category.id] = category.name;
+  return acc;
+}, {});
+
+export const essentialCategoryIds = new Set(
+  defaultCategories
+    .filter((category) => category.type === "EXPENSE" && category.essential)
+    .map((category) => category.id)
+);
+
+export function isEssentialCategory(categoryId) {
+  return essentialCategoryIds.has(categoryId);
+}

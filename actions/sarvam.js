@@ -2,6 +2,7 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/prisma";
+import { isEssentialCategory, categoryNames } from "@/data/categories";
 import {
   chatWithSarvam,
   extractJsonFromText,
@@ -181,8 +182,11 @@ export async function getSavingsInsights(languageCode = "en-IN") {
     ]);
 
     const categoryTotals = {};
+    const nonEssentialTotals = {};
     let totalExpenses = 0;
     let totalIncome = 0;
+    let essentialSpend = 0;
+    let nonEssentialSpend = 0;
     const recurringList = [];
 
     for (const tx of transactions) {
@@ -191,28 +195,54 @@ export async function getSavingsInsights(languageCode = "en-IN") {
         totalExpenses += amt;
         categoryTotals[tx.category] =
           (categoryTotals[tx.category] || 0) + amt;
+
+        if (isEssentialCategory(tx.category)) {
+          essentialSpend += amt;
+        } else {
+          nonEssentialSpend += amt;
+          nonEssentialTotals[tx.category] =
+            (nonEssentialTotals[tx.category] || 0) + amt;
+        }
       } else {
         totalIncome += amt;
       }
       if (tx.isRecurring) {
         recurringList.push(
-          `${tx.description || tx.category}: ₹${amt.toFixed(0)} (${tx.recurringInterval})`
+          `${tx.description || categoryNames[tx.category] || tx.category}: ₹${amt.toFixed(0)} (${tx.recurringInterval})`
         );
       }
     }
 
     const monthlyBudget = budget ? budget.amount.toNumber() : null;
     const langName = LANGUAGE_LABELS[languageCode] || "English";
+    const nonEssentialPercent =
+      totalExpenses > 0
+        ? Math.round((nonEssentialSpend / totalExpenses) * 100)
+        : 0;
 
     const summaryContext = {
       month: now.toLocaleString("en-IN", { month: "long", year: "numeric" }),
       totalIncome: Math.round(totalIncome),
       totalExpenses: Math.round(totalExpenses),
+      essentialSpend: Math.round(essentialSpend),
+      nonEssentialSpend: Math.round(nonEssentialSpend),
+      nonEssentialPercentOfSpend: `${nonEssentialPercent}%`,
       monthlyBudget: monthlyBudget ? Math.round(monthlyBudget) : "Not set",
+      topNonEssentialCategories: Object.entries(nonEssentialTotals)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([cat, amt]) => ({
+          category: categoryNames[cat] || cat,
+          amount: Math.round(amt),
+        })),
       topCategories: Object.entries(categoryTotals)
         .sort((a, b) => b[1] - a[1])
-        .slice(0, 6)
-        .map(([cat, amt]) => ({ category: cat, amount: Math.round(amt) })),
+        .slice(0, 5)
+        .map(([cat, amt]) => ({
+          category: categoryNames[cat] || cat,
+          amount: Math.round(amt),
+          type: isEssentialCategory(cat) ? "essential" : "non-essential",
+        })),
       recurringPayments: recurringList.slice(0, 10),
       transactionCount: transactions.length,
     };
@@ -221,7 +251,11 @@ export async function getSavingsInsights(languageCode = "en-IN") {
       [
         {
           role: "system",
-          content: `You are SmartBachat Vani, a friendly Indian personal finance coach. Write 3 short, practical bullet points highlighting: (1) budget status or top spending category, (2) any spending leak or recurring expense to watch, and (3) one simple tip to save more this month. Respond strictly in ${langName}. Use ₹ for rupees. Keep it under 90 words so it sounds natural when read aloud. Do not use markdown tables.`,
+          content: `You are SmartBachat Vani, a friendly Indian personal finance coach. Write 3 short, clear bullet points based ONLY on the user's real numbers:
+1) Clearly state how much (₹ and %) they spent on non-essential wants vs essential needs this month (and budget status if set).
+2) Point out their biggest non-essential spending leak (and any recurring payment to review).
+3) Give one concrete, practical way to cut non-essential spend and save more next month.
+Respond strictly in ${langName}. Use ₹ for rupees. Keep it under 100 words so it sounds natural when read aloud. Do not use markdown tables.`,
         },
         {
           role: "user",

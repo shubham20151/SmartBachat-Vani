@@ -1,60 +1,58 @@
-import { Suspense } from "react";
-import { getUserAccounts } from "@/actions/dashboard";
+import Link from "next/link";
+import { Plus } from "lucide-react";
 import { getDashboardData } from "@/actions/dashboard";
 import { getCurrentBudget } from "@/actions/budget";
-import { AccountCard } from "./_components/account-card";
-import { CreateAccountDrawer } from "@/components/create-account-drawer";
 import { BudgetProgress } from "./_components/budget-progress";
-import { Card, CardContent } from "@/components/ui/card";
-import { Plus } from "lucide-react";
+import { SpendBreakdownCard } from "./_components/spend-breakdown-card";
 import { DashboardOverview } from "./_components/transaction-overview";
 import { SarvamInsightsCard } from "./_components/sarvam-insights-card";
+import { TransactionTable } from "../account/_components/transaction-table";
+import { Button } from "@/components/ui/button";
 
 export default async function DashboardPage() {
-  const [accounts, transactions] = await Promise.all([
-    getUserAccounts(),
+  const [transactions, budgetData] = await Promise.all([
     getDashboardData(),
+    getCurrentBudget(),
   ]);
 
-  const defaultAccount = accounts?.find((account) => account.isDefault);
-
-  // Get budget for default account
-  let budgetData = null;
-  if (defaultAccount) {
-    budgetData = await getCurrentBudget(defaultAccount.id);
-  }
+  const safeTransactions = transactions || [];
 
   return (
     <div className="space-y-8">
-      {/* Budget Progress */}
+      {/* Quick Header Action */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-sm text-muted-foreground">
+            Track expenses, spot non-essential leaks, and get Indic voice savings guidance.
+          </p>
+        </div>
+        <Link href="/transaction/create">
+          <Button className="bg-blue-600 hover:bg-blue-700 text-white">
+            <Plus className="mr-2 h-4 w-4" />
+            Add Transaction
+          </Button>
+        </Link>
+      </div>
+
+      {/* Monthly Budget Progress (all spend) */}
       <BudgetProgress
         initialBudget={budgetData?.budget}
         currentExpenses={budgetData?.currentExpenses || 0}
       />
 
+      {/* Essential vs Non-Essential Spend Analysis */}
+      <SpendBreakdownCard transactions={safeTransactions} />
+
       {/* Sarvam AI Savings Coach & Leak Insights */}
       <SarvamInsightsCard />
 
-      {/* Dashboard Overview */}
-      <DashboardOverview
-        accounts={accounts}
-        transactions={transactions || []}
-      />
+      {/* Recent Transactions & Category Pie Chart */}
+      <DashboardOverview transactions={safeTransactions} />
 
-      {/* Accounts Grid */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <CreateAccountDrawer>
-          <Card className="hover:shadow-md transition-shadow cursor-pointer border-dashed">
-            <CardContent className="flex flex-col items-center justify-center text-muted-foreground h-full pt-5">
-              <Plus className="h-10 w-10 mb-2" />
-              <p className="text-sm font-medium">Add New Account</p>
-            </CardContent>
-          </Card>
-        </CreateAccountDrawer>
-        {accounts.length > 0 &&
-          accounts?.map((account) => (
-            <AccountCard key={account.id} account={account} />
-          ))}
+      {/* Full Transaction Tracker */}
+      <div className="space-y-4">
+        <h2 className="text-xl font-semibold">All Transactions</h2>
+        <TransactionTable transactions={safeTransactions} />
       </div>
     </div>
   );
