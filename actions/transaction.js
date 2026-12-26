@@ -3,11 +3,14 @@
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import {
+  chatWithSarvam,
+  extractDocumentWithSarvam,
+  extractJsonFromText,
+  parseDocumentWithSarvam,
+} from "@/lib/sarvam";
 import aj from "@/lib/arcjet";
 import { request } from "@arcjet/next";
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
 const serializeAmount = (obj) => ({
   ...obj,
@@ -227,69 +230,107 @@ export async function getUserTransactions(query = {}) {
   }
 }
 
-// Scan Receipt
+// Scan Receipt using Sarvam Document AI (+ Sarvam-105B fallback normalization)
 export async function scanReceipt(file) {
   try {
     const { userId } = await auth();
     if (!userId) throw new Error("Unauthorized");
 
-    const model = genAI.getGenerativeModel({ model: "gemini-4-hydrogen" });
-
-    // Convert File to ArrayBuffer
-    const arrayBuffer = await file.arrayBuffer();
-    // Convert ArrayBuffer to Base64
-    const base64String = Buffer.from(arrayBuffer).toString("base64");
-
-    const prompt = `
-      Analyze this receipt image and extract the following information in JSON format:
-      - Total amount (just the number)
-      - Date (in ISO format)
-      - Description or items purchased (brief summary)
-      - Merchant/store name
-      - Suggested category (one of: housing,transportation,groceries,utilities,entertainment,food,shopping,healthcare,education,personal,travel,insurance,gifts,bills,other-expense )
-      
-      Only respond with valid JSON in this exact format:
-      {
-        "amount": number,
-        "date": "ISO date string",
-        "description": "string",
-        "merchantName": "string",
-        "category": "string"
-      }
-
-      If its not a recipt, return an empty object
-    `;
-
-    const result = await model.generateContent([
-      {
-        inlineData: {
-          data: base64String,
-          mimeType: file.type,
-        },
+    const receiptSchema = {
+      type: "object",
+      properties: {
+        amount: { type: "number" },
+        date: { type: "string" },
+        description: { type: "string" },
+        merchantName: { type: "string" },
+        category: { type: "string" },
       },
-      prompt,
-    ]);
+    };
 
-    const response = await result.response;
-    const text = response.text();
-    const cleanedText = text.replace(/```(?:json)?\n?/g, "").trim();
+    let extracted = null;
 
+    // 1. Try Sarvam Document AI structured extract first
     try {
-      const data = JSON.parse(cleanedText);
-      return {
-        amount: parseFloat(data.amount),
-        date: new Date(data.date),
-        description: data.description,
-        category: data.category,
-        merchantName: data.merchantName,
-      };
-    } catch (parseError) {
-      console.error("Error parsing JSON response:", parseError);
-      throw new Error("Invalid response format from Gemini");
+      const extractResult = await extractDocumentWithSarvam(file, receiptSchema, {
+        fileName: file.name || "receipt.jpg",
+      });
+      const candidate =
+        extractResult?.data || extractResult?.result || extractResult;
+
+      if (candidate && candidate.amount !== undefined && candidate.amount !== null) {
+        extracted = candidate;
+      }
+    } catch (extractError) {
+      console.warn(
+        "Sarvam Document AI extract unavailable, falling back to parse + chat:",
+        extractError.message
+      );
     }
+
+    // 2. Fallback: parse raw bill text with Sarvam Document AI, then normalize with Sarvam-105B
+    if (!extracted) {
+      const parsedDoc = await parseDocumentWithSarvam(file, {
+        language: "en-IN",
+        outputFormat: "md",
+        fileName: file.name || "receipt.jpg",
+      });
+
+      const docText =
+        typeof parsedDoc === "string"
+          ? parsedDoc
+          : parsedDoc?.markdown ||
+            parsedDoc?.text ||
+            parsedDoc?.content ||
+            JSON.stringify(parsedDoc);
+
+      const llmReply = await chatWithSarvam(
+        [
+          {
+            role: "system",
+            content:
+              "Extract receipt details into strict JSON only with no markdown fences or extra text.",
+          },
+          {
+            role: "user",
+            content: `Analyze this bill/receipt text and return JSON in this exact format:
+{
+  "amount": number,
+  "date": "YYYY-MM-DD",
+  "description": "brief summary of items purchased",
+  "merchantName": "store or vendor name",
+  "category": "one of: housing,transportation,groceries,utilities,entertainment,food,shopping,healthcare,education,personal,travel,insurance,gifts,bills,other-expense"
+}
+
+Receipt text:
+${String(docText).slice(0, 6000)}`,
+          },
+        ],
+        { temperature: 0.1, maxTokens: 300 }
+      );
+
+      extracted = extractJsonFromText(llmReply);
+    }
+
+    const amount = parseFloat(extracted.amount);
+    if (!Number.isFinite(amount)) {
+      throw new Error("Could not detect total amount on this receipt.");
+    }
+
+    const parsedDate = extracted.date ? new Date(extracted.date) : new Date();
+    const safeDate = Number.isNaN(parsedDate.getTime())
+      ? new Date()
+      : parsedDate;
+
+    return {
+      amount,
+      date: safeDate,
+      description: extracted.description || extracted.merchantName || "Receipt expense",
+      category: extracted.category || "other-expense",
+      merchantName: extracted.merchantName || "",
+    };
   } catch (error) {
-    console.error("Error scanning receipt:", error);
-    throw new Error("Failed to scan receipt");
+    console.error("Error scanning receipt with Sarvam:", error);
+    throw new Error(error.message || "Failed to scan receipt");
   }
 }
 

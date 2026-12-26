@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { createTransaction, updateTransaction } from "@/actions/transaction";
 import { transactionSchema } from "@/app/lib/schema";
 import { ReceiptScanner } from "./recipt-scanner";
+import { VoiceExpenseInput } from "./voice-expense-input";
 
 export function AddTransactionForm({
   accounts,
@@ -108,6 +109,19 @@ export function AddTransactionForm({
     }
   };
 
+  const handleVoiceComplete = (voiceTx) => {
+    if (!voiceTx) return;
+    setValue("type", voiceTx.type);
+    setValue("amount", voiceTx.amount.toString());
+    setValue("date", new Date(voiceTx.date));
+    if (voiceTx.description) {
+      setValue("description", voiceTx.description);
+    }
+    if (voiceTx.category) {
+      setValue("category", voiceTx.category);
+    }
+  };
+
   useEffect(() => {
     if (transactionResult?.success && !transactionLoading) {
       toast.success(
@@ -121,6 +135,7 @@ export function AddTransactionForm({
   }, [transactionResult, transactionLoading, editMode]);
 
   const type = watch("type");
+  const category = watch("category");
   const isRecurring = watch("isRecurring");
   const date = watch("date");
 
@@ -130,15 +145,20 @@ export function AddTransactionForm({
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-      {/* Receipt Scanner - Only show in create mode */}
-      {!editMode && <ReceiptScanner onScanComplete={handleScanComplete} />}
+      {/* Receipt Scanner & Indic Voice Input - Only show in create mode */}
+      {!editMode && (
+        <div className="space-y-3">
+          <ReceiptScanner onScanComplete={handleScanComplete} />
+          <VoiceExpenseInput onVoiceComplete={handleVoiceComplete} />
+        </div>
+      )}
 
       {/* Type */}
       <div className="space-y-2">
         <label className="text-sm font-medium">Type</label>
         <Select
           onValueChange={(value) => setValue("type", value)}
-          defaultValue={type}
+          value={type}
         >
           <SelectTrigger>
             <SelectValue placeholder="Select type" />
@@ -204,7 +224,7 @@ export function AddTransactionForm({
         <label className="text-sm font-medium">Category</label>
         <Select
           onValueChange={(value) => setValue("category", value)}
-          defaultValue={getValues("category")}
+          value={category || ""}
         >
           <SelectTrigger>
             <SelectValue placeholder="Select category" />

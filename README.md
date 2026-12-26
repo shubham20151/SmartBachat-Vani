@@ -6,24 +6,18 @@ SmartBachat Vani evolves the existing Ruptrix personal finance foundation (**Nex
 
 ---
 
-## Status (Day 1 — Started)
+## Status (Day 2 — Sarvam AI Integrated)
 
-### Currently Live (Inherited from Ruptrix)
+### Currently Live
+- **Sarvam Document AI (Bill & Receipt Scanner)**: Replaces legacy Gemini in `actions/transaction.js` (`scanReceipt`) using `/doc-ai/v1/job/extract` with automatic fallback to `/doc-ai/v1/job/parse` + `sarvam-105b` JSON normalization. Accepts images and PDFs.
+- **Sarvam Speech-to-Text (`saaras:v4`)**: Indic voice expense logging on `/transaction/create` (`voice-expense-input.jsx` → `parseVoiceTransaction`) with auto-detect and Indian language selection (`codemix` mode), parsed into structured transactions via `sarvam-105b`.
+- **Sarvam Chat (`sarvam-105b`)**: Spending-leak & savings coach on `/dashboard` (`sarvam-insights-card.jsx` → `getSavingsInsights`) analyzing your current month's real transactions and budget in English or Indian languages.
+- **Sarvam Text-to-Speech (`bulbul:v3`)**: Spoken audio playback for your dashboard insights in English and Indic languages (`speakInsights`, speaker `shubh`).
 - **Multi-Account Management**: Create and manage `CURRENT` and `SAVINGS` accounts with a default account and live balance tracking.
 - **Income & Expense Tracking**: Full CRUD for transactions across **6 income categories** and **15 expense categories**, with optional recurring schedules (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`).
-- **Receipt Scanner (Legacy)**: Upload/capture receipt images (up to 5 MB) to extract amount, date, merchant/description, and category via Google Gemini Vision (`actions/transaction.js`).
 - **Monthly Budget Planning**: Set a monthly budget on your default account with a color-coded progress bar (`green` → `yellow` at 75% → `red` at 90%+).
 - **Analytics & Transaction Table**: Dashboard expense pie chart, account income vs. expense bar chart (`7D`, `1M`, `3M`, `6M`, `All Time`), search/filter/sort/paginate, and bulk delete with atomic balance updates.
-- **Auth & Rate Limiting**: Clerk middleware protects `/dashboard`, `/account`, and `/transaction`; Arcjet token-bucket rate limiting guards account and transaction creation.
-
-### Started Today (Sarvam Wiring Skeleton)
-- **Sarvam Config & Document AI Client Skeleton** ([`lib/sarvam.js`](./lib/sarvam.js)): Provides `getSarvamConfig()`, `getSarvamHeaders()`, `isSarvamConfigured()`, and a starter `createSarvamDocumentJob()` helper using `SARVAM_API_KEY` (`api-subscription-key`). *Not yet connected to the UI or Server Actions.*
-
-### Planned (Not Yet Implemented)
-- **Sarvam Document AI (Doc Intelligence)**: Replace/supplement the legacy Gemini receipt scanner with Indic-friendly bill and statement parsing.
-- **Sarvam Speech-to-Text (Saarika / STT)**: Voice-first expense logging in Indic languages.
-- **Sarvam Text-to-Speech (Bulbul / TTS)**: Spoken budget check-ins and spending-leak alerts.
-- **Sarvam LLM / Chat & Leak Detection**: Plain-language savings advice and recurring subscription/leak detection in English and Indic languages.
+- **Auth & Rate Limiting**: Clerk Core 3 middleware protects `/dashboard`, `/account`, and `/transaction`; Arcjet token-bucket rate limiting guards account and transaction creation.
 
 ---
 

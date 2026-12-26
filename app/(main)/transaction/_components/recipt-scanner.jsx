@@ -38,7 +38,7 @@ export function ReceiptScanner({ onScanComplete }) {
         type="file"
         ref={fileInputRef}
         className="hidden"
-        accept="image/*"
+        accept="image/*,application/pdf"
         capture="environment"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -55,12 +55,12 @@ export function ReceiptScanner({ onScanComplete }) {
         {scanReceiptLoading ? (
           <>
             <Loader2 className="mr-2 animate-spin" />
-            <span>Scanning Receipt...</span>
+            <span>Scanning with Sarvam AI...</span>
           </>
         ) : (
           <>
             <Camera className="mr-2" />
-            <span>Scan Receipt with AI</span>
+            <span>Scan Bill with Sarvam AI</span>
           </>
         )}
       </Button>
