@@ -92,31 +92,59 @@ export function AddTransactionForm({
     }
   };
 
-  const handleScanComplete = (scannedData) => {
-    if (scannedData) {
-      setValue("amount", scannedData.amount.toString());
-      setValue("date", new Date(scannedData.date));
-      if (scannedData.description) {
-        setValue("description", scannedData.description);
-      }
-      if (scannedData.category) {
-        setValue("category", scannedData.category);
-      }
-      toast.success("Receipt scanned successfully");
+  const normalizeCategoryId = (rawCategory, txType = "EXPENSE") => {
+    const validForType = categories.filter((c) => c.type === txType);
+    if (!rawCategory) {
+      return txType === "INCOME" ? "other-income" : "other-expense";
+    }
+    const cleaned = String(rawCategory).trim().toLowerCase();
+    const byId = validForType.find((c) => c.id.toLowerCase() === cleaned);
+    if (byId) return byId.id;
+    const byName = validForType.find(
+      (c) =>
+        c.name.toLowerCase() === cleaned ||
+        c.name.toLowerCase().includes(cleaned) ||
+        cleaned.includes(c.id.toLowerCase())
+    );
+    return byName
+      ? byName.id
+      : txType === "INCOME"
+        ? "other-income"
+        : "other-expense";
+  };
+
+  const applyExtractedTransaction = (payload, toastMessage) => {
+    if (!payload) return;
+    const nextType = payload.type === "INCOME" ? "INCOME" : "EXPENSE";
+    const parsedAmount = Number(payload.amount);
+    const parsedDate = payload.date ? new Date(payload.date) : new Date();
+    const safeDate = Number.isNaN(parsedDate.getTime())
+      ? new Date()
+      : parsedDate;
+    const nextCategory = normalizeCategoryId(payload.category, nextType);
+    const nextDescription =
+      payload.description || payload.merchantName || getValues("description") || "";
+
+    reset({
+      ...getValues(),
+      type: nextType,
+      amount: Number.isFinite(parsedAmount) ? String(parsedAmount) : "",
+      date: safeDate,
+      description: nextDescription,
+      category: nextCategory,
+    });
+
+    if (toastMessage) {
+      toast.success(toastMessage);
     }
   };
 
+  const handleScanComplete = (scannedData) => {
+    applyExtractedTransaction(scannedData, "Receipt scanned & fields filled");
+  };
+
   const handleVoiceComplete = (voiceTx) => {
-    if (!voiceTx) return;
-    setValue("type", voiceTx.type);
-    setValue("amount", voiceTx.amount.toString());
-    setValue("date", new Date(voiceTx.date));
-    if (voiceTx.description) {
-      setValue("description", voiceTx.description);
-    }
-    if (voiceTx.category) {
-      setValue("category", voiceTx.category);
-    }
+    applyExtractedTransaction(voiceTx);
   };
 
   useEffect(() => {

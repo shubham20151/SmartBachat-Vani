@@ -361,6 +361,29 @@ ${String(docText).slice(0, 6000)}`,
       };
     }
 
+    const VALID_EXPENSE_CATEGORIES = [
+      "housing",
+      "transportation",
+      "groceries",
+      "utilities",
+      "entertainment",
+      "food",
+      "shopping",
+      "healthcare",
+      "education",
+      "personal",
+      "travel",
+      "insurance",
+      "gifts",
+      "bills",
+      "other-expense",
+    ];
+    const rawCat = String(extracted.category || "").trim().toLowerCase();
+    const matchedCategory =
+      VALID_EXPENSE_CATEGORIES.find((id) => id === rawCat) ||
+      VALID_EXPENSE_CATEGORIES.find((id) => rawCat.includes(id)) ||
+      "other-expense";
+
     const parsedDate = extracted.date ? new Date(extracted.date) : new Date();
     const safeDate = Number.isNaN(parsedDate.getTime())
       ? new Date()
@@ -369,11 +392,12 @@ ${String(docText).slice(0, 6000)}`,
     return {
       success: true,
       data: {
+        type: "EXPENSE",
         amount,
         date: safeDate.toISOString(),
         description:
           extracted.description || extracted.merchantName || "Receipt expense",
-        category: extracted.category || "other-expense",
+        category: matchedCategory,
         merchantName: extracted.merchantName || "",
       },
     };
