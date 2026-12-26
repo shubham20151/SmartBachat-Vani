@@ -103,7 +103,7 @@ Return JSON in this exact shape:
 }`,
         },
       ],
-      { temperature: 0.1, maxTokens: 300 }
+      { temperature: 0.1, maxTokens: 1024 }
     );
 
     const parsed = extractJsonFromText(llmReply);
@@ -228,7 +228,7 @@ export async function getSavingsInsights(languageCode = "en-IN") {
           content: `Here is the user's financial snapshot for this month:\n${JSON.stringify(summaryContext, null, 2)}`,
         },
       ],
-      { temperature: 0.4, maxTokens: 320 }
+      { temperature: 0.4, maxTokens: 1024 }
     );
 
     return {

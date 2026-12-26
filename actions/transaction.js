@@ -305,7 +305,7 @@ Receipt text:
 ${String(docText).slice(0, 6000)}`,
           },
         ],
-        { temperature: 0.1, maxTokens: 300 }
+        { temperature: 0.1, maxTokens: 1024 }
       );
 
       extracted = extractJsonFromText(llmReply);
