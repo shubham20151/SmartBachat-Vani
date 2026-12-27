@@ -1,111 +1,92 @@
 import {
-  BarChart3,
+  Mic,
   Receipt,
   PieChart,
-  CreditCard,
-  Globe,
-  Zap,
+  Sparkles,
+  Volume2,
+  Languages,
+  Upload,
+  Gauge,
 } from "lucide-react";
 
-// Stats Data
+// Real Product Capability Stats
 export const statsData = [
   {
-    value: "50K+",
-    label: "Active Users",
+    value: "6",
+    label: "Sarvam AI Models Live",
   },
   {
-    value: "$2B+",
-    label: "Transactions Tracked",
+    value: "11+",
+    label: "Indic Languages Supported",
   },
   {
-    value: "99.9%",
-    label: "Uptime",
+    value: "10 MB",
+    label: "PDF & Image Receipt Scan",
   },
   {
-    value: "4.9/5",
-    label: "User Rating",
+    value: "15",
+    label: "Smart Expense Categories",
   },
 ];
 
-// Features Data
+// Core SmartBachat Vani Features (Showcasing all 6 Sarvam Models)
 export const featuresData = [
   {
-    icon: <BarChart3 className="h-8 w-8 text-blue-600" />,
-    title: "Advanced Analytics",
-    description:
-      "Get detailed insights into your spending patterns with AI-powered analytics",
-  },
-  {
     icon: <Receipt className="h-8 w-8 text-blue-600" />,
-    title: "Smart Receipt Scanner",
+    title: "Sarvam Document AI Scanner",
     description:
-      "Extract data automatically from receipts using advanced AI technology",
+      "Upload any bill image or PDF up to 10 MB. Extracts amount, date, merchant, and normalized expense category automatically.",
   },
   {
-    icon: <PieChart className="h-8 w-8 text-blue-600" />,
-    title: "Budget Planning",
-    description: "Create and manage budgets with intelligent recommendations",
+    icon: <Mic className="h-8 w-8 text-blue-600" />,
+    title: "Indic Voice Logging (Saaras v4)",
+    description:
+      "Speak in English, Hindi, or Hinglish using Saaras v4 codemix STT and auto-fill your entire transaction form in seconds.",
   },
   {
-    icon: <CreditCard className="h-8 w-8 text-blue-600" />,
-    title: "Multi-Account Support",
-    description: "Manage multiple accounts and credit cards in one place",
+    icon: <Gauge className="h-8 w-8 text-blue-600" />,
+    title: "Leak Risk Engine (Sarvam Prism)",
+    description:
+      "Single-pass System-1 Decisions API scores your overspend risk probability, savings health score, and priority leak category.",
   },
   {
-    icon: <Globe className="h-8 w-8 text-blue-600" />,
-    title: "Multi-Currency",
-    description: "Support for multiple currencies with real-time conversion",
+    icon: <Sparkles className="h-8 w-8 text-blue-600" />,
+    title: "AI Savings Coach (Sarvam-105B)",
+    description:
+      "Ask questions in text or voice and get practical, personalized savings advice grounded in your real monthly transactions.",
   },
   {
-    icon: <Zap className="h-8 w-8 text-blue-600" />,
-    title: "Automated Insights",
-    description: "Get automated financial insights and recommendations",
+    icon: <Languages className="h-8 w-8 text-blue-600" />,
+    title: "Instant Translation (Mayura v1)",
+    description:
+      "Translate insights and coach replies across 11 Indian languages with one click while keeping rupee amounts accurate.",
+  },
+  {
+    icon: <Volume2 className="h-8 w-8 text-blue-600" />,
+    title: "Spoken Insights (Bulbul v3)",
+    description:
+      "Listen to your monthly summary and coach replies out loud in natural Indian neural speech right on the dashboard.",
   },
 ];
 
 // How It Works Data
 export const howItWorksData = [
   {
-    icon: <CreditCard className="h-8 w-8 text-blue-600" />,
-    title: "1. Create Your Account",
+    icon: <Upload className="h-8 w-8 text-blue-600" />,
+    title: "1. Scan a Bill or Speak",
     description:
-      "Get started in minutes with our simple and secure sign-up process",
-  },
-  {
-    icon: <BarChart3 className="h-8 w-8 text-blue-600" />,
-    title: "2. Track Your Spending",
-    description:
-      "Automatically categorize and track your transactions in real-time",
+      "Drop a receipt PDF/photo (Document AI) or record a voice note in your language (Saaras v4) to auto-fill transactions.",
   },
   {
     icon: <PieChart className="h-8 w-8 text-blue-600" />,
-    title: "3. Get Insights",
+    title: "2. Score Leaks with Prism",
     description:
-      "Receive AI-powered insights and recommendations to optimize your finances",
-  },
-];
-
-// Testimonials Data
-export const testimonialsData = [
-  {
-    name: "Sarah Johnson",
-    role: "Small Business Owner",
-    image: "https://randomuser.me/api/portraits/women/75.jpg",
-    quote:
-      "SmartBachat Vani has transformed how I manage my business finances. The AI insights have helped me identify cost-saving opportunities I never knew existed.",
+      "Track Essential vs. Non-Essential spend with Sarvam Prism risk scoring and recurring bill monitoring.",
   },
   {
-    name: "Michael Chen",
-    role: "Freelancer",
-    image: "https://randomuser.me/api/portraits/men/75.jpg",
-    quote:
-      "The receipt scanning feature saves me hours each month. Now I can focus on my work instead of manual data entry and expense tracking.",
-  },
-  {
-    name: "Emily Rodriguez",
-    role: "Financial Advisor",
-    image: "https://randomuser.me/api/portraits/women/74.jpg",
-    quote:
-      "I recommend SmartBachat Vani to all my clients. The multi-currency support and detailed analytics make it perfect for international investors.",
+    icon: <Volume2 className="h-8 w-8 text-blue-600" />,
+    title: "3. Translate, Ask & Listen",
+    description:
+      "Chat with Sarvam-105B, translate with Mayura v1, and hear actionable savings guidance spoken aloud by Bulbul v3.",
   },
 ];
