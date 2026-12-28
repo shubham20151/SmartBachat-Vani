@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CalendarIcon, Loader2 } from "lucide-react";
@@ -27,9 +27,12 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { createTransaction, updateTransaction } from "@/actions/transaction";
+import { createSharedExpense } from "@/actions/splits";
+import { rupeesToPaise } from "@/lib/split-math";
 import { transactionSchema } from "@/app/lib/schema";
 import { ReceiptScanner } from "./recipt-scanner";
 import { VoiceExpenseInput } from "./voice-expense-input";
+import { ReceiptSplitSection } from "./receipt-split-section";
 
 export function AddTransactionForm({
   categories,
@@ -39,6 +42,22 @@ export function AddTransactionForm({
   const router = useRouter();
   const searchParams = useSearchParams();
   const editId = searchParams.get("edit");
+
+  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [savingSplit, setSavingSplit] = useState(false);
+  const [extractedItems, setExtractedItems] = useState([]);
+  const [scannedMerchant, setScannedMerchant] = useState("");
+  const [splitState, setSplitState] = useState({
+    mode: "EQUAL",
+    paidByName: "You",
+    isSubscription: false,
+    previousAmountRupees: "",
+    renewalDate: "",
+    participants: [
+      { name: "You", email: "", isSelf: true, percentageInput: "50", exactPaiseInput: "0" },
+      { name: "Friend 1", email: "", isSelf: false, percentageInput: "50", exactPaiseInput: "0" },
+    ],
+  });
 
   const {
     register,
@@ -79,16 +98,83 @@ export function AddTransactionForm({
     data: transactionResult,
   } = useFetch(editMode ? updateTransaction : createTransaction);
 
-  const onSubmit = (data) => {
+  const onSubmit = async (data) => {
+    const amountNum = parseFloat(data.amount);
     const formData = {
       ...data,
-      amount: parseFloat(data.amount),
+      amount: amountNum,
     };
 
     if (editMode) {
       transactionFn(editId, formData);
-    } else {
+      return;
+    }
+
+    if (!splitEnabled || data.type !== "EXPENSE") {
       transactionFn(formData);
+      return;
+    }
+
+    // Create transaction + linked SharedExpense with deterministic integer paise math
+    setSavingSplit(true);
+    try {
+      const totalPaise = rupeesToPaise(amountNum);
+      const txRes = await createTransaction(formData);
+      if (!txRes?.success || !txRes?.data?.id) {
+        toast.error("Could not create transaction.");
+        return;
+      }
+
+      const prevNum = Number(splitState.previousAmountRupees);
+      const splitRes = await createSharedExpense({
+        title: data.description || scannedMerchant || "Shared Expense",
+        merchantName: scannedMerchant || null,
+        category: data.category,
+        totalPaise,
+        splitMode: splitState.mode,
+        paidByName: splitState.paidByName || "You",
+        expenseDate: data.date,
+        transactionId: txRes.data.id,
+        isSubscription: splitState.isSubscription,
+        previousAmountPaise:
+          splitState.isSubscription && Number.isFinite(prevNum) && prevNum > 0
+            ? rupeesToPaise(prevNum)
+            : null,
+        renewalDate:
+          splitState.isSubscription && splitState.renewalDate
+            ? new Date(splitState.renewalDate)
+            : null,
+        participants: splitState.participants.map((p) => ({
+          name: p.name.trim(),
+          email: p.email?.trim() || "",
+          isSelf: Boolean(p.isSelf),
+          percentageBps:
+            splitState.mode === "PERCENTAGE"
+              ? Math.round((Number(p.percentageInput) || 0) * 100)
+              : null,
+          sharePaise:
+            splitState.mode === "EXACT_PAISE"
+              ? Math.round(Number(p.exactPaiseInput) || 0)
+              : null,
+        })),
+      });
+
+      if (!splitRes?.success) {
+        toast.error(
+          splitRes?.error ||
+            "Transaction saved, but bill split could not be saved."
+        );
+        router.push("/dashboard");
+        return;
+      }
+
+      toast.success("Transaction & bill split saved successfully");
+      reset();
+      router.push("/dashboard");
+    } catch (error) {
+      toast.error(error.message || "Failed to save split transaction.");
+    } finally {
+      setSavingSplit(false);
     }
   };
 
@@ -140,6 +226,12 @@ export function AddTransactionForm({
   };
 
   const handleScanComplete = (scannedData) => {
+    if (Array.isArray(scannedData?.items)) {
+      setExtractedItems(scannedData.items);
+    }
+    if (scannedData?.merchantName) {
+      setScannedMerchant(scannedData.merchantName);
+    }
     applyExtractedTransaction(scannedData, "Receipt scanned & fields filled");
   };
 
@@ -160,6 +252,7 @@ export function AddTransactionForm({
   }, [transactionResult, transactionLoading, editMode]);
 
   const type = watch("type");
+  const amountValue = watch("amount");
   const category = watch("category");
   const isRecurring = watch("isRecurring");
   const date = watch("date");
@@ -317,6 +410,18 @@ export function AddTransactionForm({
         </div>
       )}
 
+      {/* Receipt-to-Split Section (create mode, EXPENSE) */}
+      {!editMode && type === "EXPENSE" && (
+        <ReceiptSplitSection
+          enabled={splitEnabled}
+          onToggle={setSplitEnabled}
+          totalAmountRupees={amountValue}
+          extractedItems={extractedItems}
+          splitState={splitState}
+          onChange={setSplitState}
+        />
+      )}
+
       {/* Actions */}
       <div className="flex gap-4">
         <Button
@@ -327,14 +432,20 @@ export function AddTransactionForm({
         >
           Cancel
         </Button>
-        <Button type="submit" className="w-full" disabled={transactionLoading}>
-          {transactionLoading ? (
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={transactionLoading || savingSplit}
+        >
+          {transactionLoading || savingSplit ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              {editMode ? "Updating..." : "Creating..."}
+              {editMode ? "Updating..." : savingSplit ? "Saving Split..." : "Creating..."}
             </>
           ) : editMode ? (
             "Update Transaction"
+          ) : splitEnabled && type === "EXPENSE" ? (
+            "Save Expense & Split"
           ) : (
             "Create Transaction"
           )}

@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { AiResponseText } from "@/components/ai-response-text";
 import {
   analyzeSpendRiskWithPrism,
   askSavingsCoach,
@@ -48,11 +49,38 @@ const INSIGHT_LANGUAGES = [
   { code: "od-IN", label: "ଓଡ଼ିଆ (Odia)" },
 ];
 
-const QUICK_PROMPTS = [
-  "Where can I save ₹2,000 this month?",
-  "Essential vs non-essential spend?",
-  "Any recurring bills to review?",
-  "How is my budget looking?",
+const QUICK_PROMPTS_BY_SCOPE = {
+  ALL: [
+    "Where can I save ₹2,000 this month?",
+    "Essential vs non-essential spend?",
+    "Who owes me money right now?",
+    "Any price hikes or renewals soon?",
+  ],
+  PERSONAL: [
+    "How is my personal budget looking?",
+    "Essential vs non-essential spend?",
+    "Which personal category is highest?",
+    "How can I cut personal wants?",
+  ],
+  SPLITS: [
+    "Who owes me money right now?",
+    "How much do I owe others?",
+    "Summarize my settled vs pending bills.",
+    "What is my net pending balance?",
+  ],
+  LEAKS: [
+    "Any subscription price hikes?",
+    "Which renewals are due in 7 days?",
+    "Any duplicate charges detected?",
+    "Top non-essential leaks to stop?",
+  ],
+};
+
+const SCOPE_OPTIONS = [
+  { id: "ALL", label: "All" },
+  { id: "PERSONAL", label: "Personal" },
+  { id: "SPLITS", label: "Splits" },
+  { id: "LEAKS", label: "Leaks" },
 ];
 
 const LEAK_LABELS = {
@@ -72,6 +100,7 @@ const ACTIVE_MODELS = [
 ];
 
 export function SarvamInsightsCard() {
+  const [scope, setScope] = useState("ALL");
   const [languageCode, setLanguageCode] = useState("hi-IN");
   const [loading, setLoading] = useState(false);
   const [insights, setInsights] = useState("");
@@ -159,10 +188,19 @@ export function SarvamInsightsCard() {
     }
   };
 
+  const handleScopeChange = (nextScope) => {
+    if (nextScope === scope) return;
+    stopAudio();
+    setScope(nextScope);
+    setInsights("");
+    setPrismResult(null);
+    setMessages([]);
+  };
+
   const handlePrismCheck = async () => {
     setPrismLoading(true);
     try {
-      const result = await analyzeSpendRiskWithPrism();
+      const result = await analyzeSpendRiskWithPrism(scope);
       if (!result?.success) {
         toast.error(result?.error || "Could not run Sarvam Prism check.");
         return;
@@ -180,8 +218,8 @@ export function SarvamInsightsCard() {
     setLoading(true);
     try {
       const [insightsRes, prismRes] = await Promise.all([
-        getSavingsInsights(languageCode),
-        analyzeSpendRiskWithPrism().catch(() => null),
+        getSavingsInsights(languageCode, scope),
+        analyzeSpendRiskWithPrism(scope).catch(() => null),
       ]);
       if (!insightsRes?.success) {
         toast.error(insightsRes?.error || "Could not load Sarvam insights.");
@@ -239,6 +277,7 @@ export function SarvamInsightsCard() {
       const result = await askSavingsCoach({
         question: clean,
         languageCode,
+        scope,
         history: messages.map((m) => ({ role: m.role, content: m.content })),
       });
 
@@ -336,16 +375,23 @@ export function SarvamInsightsCard() {
   };
 
   return (
-    <Card className="border-blue-100 bg-gradient-to-br from-blue-50/60 via-white to-indigo-50/40">
-      <CardHeader className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-blue-600" />
-          <CardTitle className="text-base font-semibold">
-            SmartBachat Vani Coach (Sarvam AI Suite)
-          </CardTitle>
-        </div>
+    <Card className="border-slate-200 bg-white shadow-sm">
+      <CardHeader className="space-y-4 pb-4 border-b border-slate-100">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-slate-900">
+                SmartBachat Vani AI Coach
+              </CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Ask about your spending in text or voice — exact numbers computed in paise
+              </p>
+            </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
           <Select
             value={languageCode}
             onValueChange={(value) => {
@@ -360,7 +406,7 @@ export function SarvamInsightsCard() {
               transcribing
             }
           >
-            <SelectTrigger className="w-40 h-9 bg-white">
+            <SelectTrigger className="w-44 h-9 bg-slate-50 border-slate-200">
               <SelectValue placeholder="Language" />
             </SelectTrigger>
             <SelectContent>
@@ -371,105 +417,78 @@ export function SarvamInsightsCard() {
               ))}
             </SelectContent>
           </Select>
+        </div>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={handlePrismCheck}
-            disabled={prismLoading || loading}
-            className="bg-white"
-          >
-            {prismLoading ? (
-              <>
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin text-indigo-600" />
-                Scoring...
-              </>
-            ) : (
-              <>
-                <Gauge className="mr-1.5 h-4 w-4 text-indigo-600" />
-                Prism Risk Check
-              </>
-            )}
-          </Button>
-
-          <Button
-            size="sm"
-            onClick={handleAnalyze}
-            disabled={loading}
-            className="bg-blue-600 hover:bg-blue-700 text-white"
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Analyzing...
-              </>
-            ) : (
-              "Find Leaks & Tips"
-            )}
-          </Button>
-
-          {insights && (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() =>
-                  handleTranslateText("summary", insights, setInsights)
-                }
-                disabled={translatingId === "summary"}
-                className="bg-white"
+        {/* Clean Toolbar: Scope filter on left, Primary actions on right */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+            {SCOPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={loading || prismLoading || asking || recording || transcribing}
+                onClick={() => handleScopeChange(opt.id)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  scope === opt.id
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
               >
-                {translatingId === "summary" ? (
-                  <>
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                    Translating...
-                  </>
-                ) : (
-                  <>
-                    <Languages className="mr-1.5 h-4 w-4 text-emerald-600" />
-                    Translate (Mayura)
-                  </>
-                )}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => playTts("summary", insights)}
-                disabled={speakingId === "summary"}
-                className="bg-white"
-              >
-                {speakingId === "summary" ? (
-                  <>
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                    Loading Voice...
-                  </>
-                ) : playingId === "summary" ? (
-                  <>
-                    <Square className="mr-1.5 h-4 w-4 fill-current" />
-                    Stop
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="mr-1.5 h-4 w-4 text-blue-600" />
-                    Listen (Bulbul)
-                  </>
-                )}
-              </Button>
-            </>
-          )}
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handlePrismCheck}
+              disabled={prismLoading || loading}
+              className="h-9 bg-white"
+            >
+              {prismLoading ? (
+                <>
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin text-indigo-600" />
+                  Scoring...
+                </>
+              ) : (
+                <>
+                  <Gauge className="mr-1.5 h-4 w-4 text-indigo-600" />
+                  Risk Check
+                </>
+              )}
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={handleAnalyze}
+              disabled={loading}
+              className="h-9 bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Analyzing...
+                </>
+              ) : (
+                "Find Leaks & Tips"
+              )}
+            </Button>
+          </div>
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-5 pt-5">
         {/* Sarvam Prism Risk & Health Strip */}
         {prismResult && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-lg border border-indigo-100 bg-white/90 px-3.5 py-2.5">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3">
               <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                Overspend Risk (Prism)
+                Overspend Risk
               </p>
               <p
-                className={`text-lg font-bold ${
+                className={`text-xl font-bold mt-0.5 ${
                   (prismResult.riskProbability ?? 0) >= 65
                     ? "text-red-600"
                     : (prismResult.riskProbability ?? 0) >= 35
@@ -482,21 +501,21 @@ export function SarvamInsightsCard() {
                   : "—"}
               </p>
             </div>
-            <div className="rounded-lg border border-indigo-100 bg-white/90 px-3.5 py-2.5">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3">
               <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                Primary Focus Area
+                Focus Area
               </p>
-              <p className="text-sm font-semibold text-slate-800 mt-0.5">
+              <p className="text-sm font-semibold text-slate-900 mt-1">
                 {LEAK_LABELS[prismResult.primaryLeak] ||
                   prismResult.primaryLeak ||
                   "—"}
               </p>
             </div>
-            <div className="rounded-lg border border-indigo-100 bg-white/90 px-3.5 py-2.5">
+            <div className="rounded-lg border border-slate-200 bg-slate-50/60 px-4 py-3">
               <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
                 Savings Health
               </p>
-              <p className="text-sm font-semibold capitalize text-indigo-700 mt-0.5">
+              <p className="text-sm font-semibold capitalize text-indigo-700 mt-1">
                 {prismResult.savingsHealth !== null &&
                 prismResult.savingsHealth !== undefined
                   ? String(prismResult.savingsHealth)
@@ -508,16 +527,53 @@ export function SarvamInsightsCard() {
 
         {/* Monthly check-in summary */}
         {insights ? (
-          <div className="rounded-lg border border-blue-100 bg-white/80 p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-line">
-            {insights}
+          <div className="rounded-xl border border-blue-100 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-blue-700">
+                Simple Summary ({scope})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    handleTranslateText("summary", insights, setInsights)
+                  }
+                  disabled={translatingId === "summary"}
+                  className="h-7 px-2.5 text-xs bg-white"
+                >
+                  {translatingId === "summary" ? (
+                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                  ) : (
+                    <Languages className="mr-1 h-3 w-3 text-emerald-600" />
+                  )}
+                  Translate
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => playTts("summary", insights)}
+                  disabled={speakingId === "summary"}
+                  className="h-7 px-2.5 text-xs bg-white"
+                >
+                  {speakingId === "summary" ? (
+                    <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                  ) : playingId === "summary" ? (
+                    <Square className="mr-1 h-3 w-3 fill-current" />
+                  ) : (
+                    <Volume2 className="mr-1 h-3 w-3 text-blue-600" />
+                  )}
+                  {playingId === "summary" ? "Stop" : "Listen"}
+                </Button>
+              </div>
+            </div>
+            <AiResponseText text={insights} accent="blue" />
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">
-            Run <span className="font-medium text-slate-700">Prism Risk Check</span>{" "}
-            for instant overspend scoring, click{" "}
-            <span className="font-medium text-slate-700">Find Leaks &amp; Tips</span>{" "}
-            for a monthly summary, or ask a question below in text or Indic voice.
-          </p>
+          <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-muted-foreground">
+            Click <span className="font-medium text-slate-800">Find Leaks &amp; Tips</span>{" "}
+            for a quick summary, or ask any question below by typing or speaking.
+          </div>
         )}
 
         {/* Interactive Voice / Text Q&A Coach */}
@@ -546,7 +602,7 @@ export function SarvamInsightsCard() {
 
           {/* Quick prompts */}
           <div className="flex flex-wrap gap-2">
-            {QUICK_PROMPTS.map((prompt) => (
+            {(QUICK_PROMPTS_BY_SCOPE[scope] || QUICK_PROMPTS_BY_SCOPE.ALL).map((prompt) => (
               <button
                 key={prompt}
                 type="button"
@@ -576,7 +632,11 @@ export function SarvamInsightsCard() {
                         : "bg-slate-100 text-slate-800 border border-slate-200/70"
                     }`}
                   >
-                    <p className="whitespace-pre-line">{msg.content}</p>
+                    {msg.role === "assistant" ? (
+                      <AiResponseText text={msg.content} accent="blue" />
+                    ) : (
+                      <p className="whitespace-pre-line">{msg.content}</p>
+                    )}
                     {msg.role === "assistant" && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <Button

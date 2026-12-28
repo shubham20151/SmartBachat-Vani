@@ -275,6 +275,16 @@ export async function scanReceipt(input) {
         description: { type: "string" },
         merchantName: { type: "string" },
         category: { type: "string" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string" },
+              price: { type: "number" },
+            },
+          },
+        },
       },
     };
 
@@ -340,7 +350,8 @@ export async function scanReceipt(input) {
   "date": "YYYY-MM-DD",
   "description": "brief summary of items purchased",
   "merchantName": "store or vendor name",
-  "category": "one of: housing,transportation,groceries,utilities,entertainment,food,shopping,healthcare,education,personal,travel,insurance,gifts,bills,other-expense"
+  "category": "one of: housing,transportation,groceries,utilities,entertainment,food,shopping,healthcare,education,personal,travel,insurance,gifts,bills,other-expense",
+  "items": [{ "name": "item name", "price": number }]
 }
 
 Receipt text:
@@ -389,6 +400,18 @@ ${String(docText).slice(0, 6000)}`,
       ? new Date()
       : parsedDate;
 
+    const parsedItems = Array.isArray(extracted.items)
+      ? extracted.items
+          .map((item) => {
+            const name = String(item?.name || "").trim();
+            const price = Number(item?.price);
+            if (!name || !Number.isFinite(price) || price < 0) return null;
+            return { name: name.slice(0, 80), pricePaise: Math.round(price * 100) };
+          })
+          .filter(Boolean)
+          .slice(0, 25)
+      : [];
+
     return {
       success: true,
       data: {
@@ -399,6 +422,7 @@ ${String(docText).slice(0, 6000)}`,
           extracted.description || extracted.merchantName || "Receipt expense",
         category: matchedCategory,
         merchantName: extracted.merchantName || "",
+        items: parsedItems,
       },
     };
   } catch (error) {

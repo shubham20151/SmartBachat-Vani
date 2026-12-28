@@ -3,6 +3,13 @@
 import { auth } from "@clerk/nextjs/server";
 import { db } from "@/lib/prisma";
 import { isEssentialCategory, categoryNames } from "@/data/categories";
+import { insightScopeEnum } from "@/app/lib/schema";
+import {
+  detectSubscriptionLeaks,
+  formatPaiseINR,
+  rupeesToPaise,
+  summarizeSettlements,
+} from "@/lib/split-math";
 import {
   chatWithSarvam,
   decideWithSarvamPrism,
@@ -151,12 +158,31 @@ Return JSON in this exact shape:
 }
 
 /**
+ * Normalizes and validates an insight scope via Zod.
+ * Defaults safely to "ALL".
+ */
+function normalizeScope(rawScope) {
+  const parsed = insightScopeEnum.safeParse(rawScope || "ALL");
+  return parsed.success ? parsed.data : "ALL";
+}
+
+const SCOPE_LABELS = {
+  ALL: "All finances (personal, splits, and leaks)",
+  PERSONAL: "Personal spending only (excluding shared/split bills)",
+  SPLITS: "Shared bills & settlements (who owes whom)",
+  LEAKS: "Spending leaks, recurring renewals, price hikes & duplicate charges",
+};
+
+/**
  * Builds the signed-in user's current-month financial snapshot from Postgres.
- * Shared across one-click insights and interactive Q&A coach actions.
+ * ALL arithmetic (totals, shares, balances, leak deltas) is performed
+ * deterministically in integer paise — never by the LLM.
  *
  * @param {string} clerkUserId
+ * @param {"ALL" | "PERSONAL" | "SPLITS" | "LEAKS"} [rawScope="ALL"]
  */
-async function buildUserFinancialSnapshot(clerkUserId) {
+async function buildUserFinancialSnapshot(clerkUserId, rawScope = "ALL") {
+  const scope = normalizeScope(rawScope);
   const user = await db.user.findUnique({
     where: { clerkUserId },
   });
@@ -165,99 +191,198 @@ async function buildUserFinancialSnapshot(clerkUserId) {
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const [transactions, budget] = await Promise.all([
+  const [transactions, budget, sharedExpenses] = await Promise.all([
     db.transaction.findMany({
-      where: {
-        userId: user.id,
-        date: { gte: startOfMonth },
-      },
+      where: { userId: user.id },
+      include: { sharedExpense: { select: { id: true } } },
       orderBy: { date: "desc" },
-      take: 100,
+      take: 200,
     }),
     db.budget.findUnique({
       where: { userId: user.id },
     }),
+    db.sharedExpense.findMany({
+      where: { userId: user.id },
+      include: {
+        participants: true,
+        settlements: true,
+      },
+      orderBy: { expenseDate: "desc" },
+      take: 50,
+    }),
   ]);
 
-  const categoryTotals = {};
-  const nonEssentialTotals = {};
-  let totalExpenses = 0;
-  let totalIncome = 0;
-  let essentialSpend = 0;
-  let nonEssentialSpend = 0;
+  const monthTransactions = transactions.filter(
+    (tx) => new Date(tx.date) >= startOfMonth
+  );
+  const scopedMonthTransactions =
+    scope === "PERSONAL"
+      ? monthTransactions.filter((tx) => !tx.sharedExpense)
+      : monthTransactions;
+
+  const categoryTotalsPaise = {};
+  const nonEssentialTotalsPaise = {};
+  let totalExpensesPaise = 0;
+  let totalIncomePaise = 0;
+  let essentialSpendPaise = 0;
+  let nonEssentialSpendPaise = 0;
   const recurringList = [];
 
-  for (const tx of transactions) {
-    const amt = tx.amount.toNumber();
+  for (const tx of scopedMonthTransactions) {
+    const amtPaise = rupeesToPaise(tx.amount.toNumber());
     if (tx.type === "EXPENSE") {
-      totalExpenses += amt;
-      categoryTotals[tx.category] = (categoryTotals[tx.category] || 0) + amt;
+      totalExpensesPaise += amtPaise;
+      categoryTotalsPaise[tx.category] =
+        (categoryTotalsPaise[tx.category] || 0) + amtPaise;
 
       if (isEssentialCategory(tx.category)) {
-        essentialSpend += amt;
+        essentialSpendPaise += amtPaise;
       } else {
-        nonEssentialSpend += amt;
-        nonEssentialTotals[tx.category] =
-          (nonEssentialTotals[tx.category] || 0) + amt;
+        nonEssentialSpendPaise += amtPaise;
+        nonEssentialTotalsPaise[tx.category] =
+          (nonEssentialTotalsPaise[tx.category] || 0) + amtPaise;
       }
     } else {
-      totalIncome += amt;
+      totalIncomePaise += amtPaise;
     }
     if (tx.isRecurring) {
       recurringList.push(
-        `${tx.description || categoryNames[tx.category] || tx.category}: ₹${amt.toFixed(0)} (${tx.recurringInterval})`
+        `${tx.description || categoryNames[tx.category] || tx.category}: ${formatPaiseINR(amtPaise)} (${tx.recurringInterval})`
       );
     }
   }
 
-  const monthlyBudget = budget ? budget.amount.toNumber() : null;
-  const nonEssentialPercent =
-    totalExpenses > 0
-      ? Math.round((nonEssentialSpend / totalExpenses) * 100)
-      : 0;
-  const recentExpenses = transactions
-    .filter((tx) => tx.type === "EXPENSE")
-    .slice(0, 8)
-    .map((tx) => ({
-      description: tx.description || categoryNames[tx.category] || tx.category,
-      category: categoryNames[tx.category] || tx.category,
-      amount: Math.round(tx.amount.toNumber()),
-      type: isEssentialCategory(tx.category) ? "essential" : "non-essential",
-      date: tx.date.toISOString().split("T")[0],
-    }));
+  const allSettlements = sharedExpenses.flatMap((exp) => exp.settlements || []);
+  const settlementSummary = summarizeSettlements(allSettlements, "You");
+  const leakReport = detectSubscriptionLeaks(
+    transactions.map((tx) => ({
+      ...tx,
+      amount: tx.amount.toNumber(),
+      date: tx.date.toISOString(),
+      nextRecurringDate: tx.nextRecurringDate
+        ? tx.nextRecurringDate.toISOString()
+        : null,
+    })),
+    sharedExpenses.map((exp) => ({
+      ...exp,
+      renewalDate: exp.renewalDate ? exp.renewalDate.toISOString() : null,
+    }))
+  );
 
-  return {
+  const monthlyBudgetPaise = budget ? rupeesToPaise(budget.amount.toNumber()) : null;
+  const nonEssentialPercent =
+    totalExpensesPaise > 0
+      ? Math.round((nonEssentialSpendPaise * 100) / totalExpensesPaise)
+      : 0;
+
+  const baseSnapshot = {
+    scope,
+    scopeDescription: SCOPE_LABELS[scope],
     month: now.toLocaleString("en-IN", { month: "long", year: "numeric" }),
-    totalIncome: Math.round(totalIncome),
-    totalExpenses: Math.round(totalExpenses),
-    netBalanceThisMonth: Math.round(totalIncome - totalExpenses),
-    essentialSpend: Math.round(essentialSpend),
-    nonEssentialSpend: Math.round(nonEssentialSpend),
+  };
+
+  if (scope === "SPLITS") {
+    return {
+      ...baseSnapshot,
+      sharedExpenseCount: sharedExpenses.length,
+      owedToYouPending: formatPaiseINR(settlementSummary.pendingOwedToYouPaise),
+      youOwePending: formatPaiseINR(settlementSummary.pendingYouOwePaise),
+      netPendingBalance: formatPaiseINR(settlementSummary.netPendingPaise),
+      settledTotal: formatPaiseINR(settlementSummary.settledTotalPaise),
+      pendingCount: settlementSummary.pendingCount,
+      settledCount: settlementSummary.settledCount,
+      pendingSettlements: allSettlements
+        .filter((s) => s.status === "PENDING")
+        .slice(0, 12)
+        .map((s) => ({
+          from: s.fromName,
+          to: s.toName,
+          amount: formatPaiseINR(s.amountPaise),
+        })),
+      recentSharedBills: sharedExpenses.slice(0, 6).map((exp) => ({
+        title: exp.title,
+        total: formatPaiseINR(exp.totalPaise),
+        mode: exp.splitMode,
+        paidBy: exp.paidByName,
+      })),
+    };
+  }
+
+  if (scope === "LEAKS") {
+    return {
+      ...baseSnapshot,
+      nonEssentialSpend: formatPaiseINR(nonEssentialSpendPaise),
+      nonEssentialPercentOfSpend: `${nonEssentialPercent}%`,
+      totalLeakFlags: leakReport.totalLeakFlags,
+      topNonEssentialCategories: Object.entries(nonEssentialTotalsPaise)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([cat, amtPaise]) => ({
+          category: categoryNames[cat] || cat,
+          amount: formatPaiseINR(amtPaise),
+        })),
+      upcomingRenewals: leakReport.upcomingRenewals.slice(0, 8).map((r) => ({
+        title: r.title,
+        amount: formatPaiseINR(r.amountPaise),
+        dueInDays: r.daysUntil,
+      })),
+      priceHikes: leakReport.priceHikes.slice(0, 8).map((h) => ({
+        title: h.title,
+        previous: formatPaiseINR(h.previousPaise),
+        current: formatPaiseINR(h.currentPaise),
+        increase: `+${formatPaiseINR(h.deltaPaise)} (+${h.pctIncrease}%)`,
+      })),
+      duplicateCharges: leakReport.duplicateCharges.slice(0, 6).map((d) => ({
+        title: d.title,
+        amount: formatPaiseINR(d.amountPaise),
+      })),
+      recurringPayments: recurringList.slice(0, 10),
+    };
+  }
+
+  const snapshot = {
+    ...baseSnapshot,
+    totalIncome: formatPaiseINR(totalIncomePaise),
+    totalExpenses: formatPaiseINR(totalExpensesPaise),
+    netBalanceThisMonth: formatPaiseINR(totalIncomePaise - totalExpensesPaise),
+    essentialSpend: formatPaiseINR(essentialSpendPaise),
+    nonEssentialSpend: formatPaiseINR(nonEssentialSpendPaise),
     nonEssentialPercentOfSpend: `${nonEssentialPercent}%`,
-    monthlyBudget: monthlyBudget ? Math.round(monthlyBudget) : "Not set",
+    monthlyBudget:
+      monthlyBudgetPaise !== null ? formatPaiseINR(monthlyBudgetPaise) : "Not set",
     budgetRemaining:
-      monthlyBudget !== null
-        ? Math.round(monthlyBudget - totalExpenses)
+      monthlyBudgetPaise !== null
+        ? formatPaiseINR(monthlyBudgetPaise - totalExpensesPaise)
         : "Not set",
-    topNonEssentialCategories: Object.entries(nonEssentialTotals)
+    topNonEssentialCategories: Object.entries(nonEssentialTotalsPaise)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4)
-      .map(([cat, amt]) => ({
+      .map(([cat, amtPaise]) => ({
         category: categoryNames[cat] || cat,
-        amount: Math.round(amt),
+        amount: formatPaiseINR(amtPaise),
       })),
-    topCategories: Object.entries(categoryTotals)
+    topCategories: Object.entries(categoryTotalsPaise)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 5)
-      .map(([cat, amt]) => ({
+      .map(([cat, amtPaise]) => ({
         category: categoryNames[cat] || cat,
-        amount: Math.round(amt),
+        amount: formatPaiseINR(amtPaise),
         type: isEssentialCategory(cat) ? "essential" : "non-essential",
       })),
     recurringPayments: recurringList.slice(0, 10),
-    recentExpenses,
-    transactionCount: transactions.length,
+    transactionCount: scopedMonthTransactions.length,
   };
+
+  if (scope === "ALL") {
+    snapshot.splitsSummary = {
+      owedToYouPending: formatPaiseINR(settlementSummary.pendingOwedToYouPaise),
+      youOwePending: formatPaiseINR(settlementSummary.pendingYouOwePaise),
+      pendingCount: settlementSummary.pendingCount,
+    };
+    snapshot.leakFlagsCount = leakReport.totalLeakFlags;
+  }
+
+  return snapshot;
 }
 
 /**
@@ -265,37 +390,43 @@ async function buildUserFinancialSnapshot(clerkUserId) {
  * user's real transactions and monthly budget using Sarvam-105B.
  *
  * @param {string} [languageCode="en-IN"]
+ * @param {"ALL" | "PERSONAL" | "SPLITS" | "LEAKS"} [rawScope="ALL"]
  */
-export async function getSavingsInsights(languageCode = "en-IN") {
+export async function getSavingsInsights(
+  languageCode = "en-IN",
+  rawScope = "ALL"
+) {
   try {
     const { userId } = await auth();
     if (!userId) throw new Error("Unauthorized");
 
-    const summaryContext = await buildUserFinancialSnapshot(userId);
+    const scope = normalizeScope(rawScope);
+    const summaryContext = await buildUserFinancialSnapshot(userId, scope);
     const langName = LANGUAGE_LABELS[languageCode] || "English";
 
     const reply = await chatWithSarvam(
       [
         {
           role: "system",
-          content: `You are SmartBachat Vani, a friendly Indian personal finance coach. Write 3 short, clear bullet points based ONLY on the user's real numbers:
-1) Clearly state how much (₹ and %) they spent on non-essential wants vs essential needs this month (and budget status if set).
-2) Point out their biggest non-essential spending leak (and any recurring payment to review).
-3) Give one concrete, practical way to cut non-essential spend and save more next month.
+          content: `You are SmartBachat Vani, a friendly Indian personal finance coach.
+Active filter scope: ${SCOPE_LABELS[scope]}.
+Write 3 short, clear bullet points based ONLY on the pre-computed snapshot values below.
+STRICT MATH RULE: Never compute, estimate, or alter any shares, balances, or totals — quote the exact ₹ values given in the snapshot.
 Respond strictly in ${langName}. Use ₹ for rupees. Keep it under 100 words so it sounds natural when read aloud. Do not use markdown tables.`,
         },
         {
           role: "user",
-          content: `Here is the user's financial snapshot for this month:\n${JSON.stringify(summaryContext, null, 2)}`,
+          content: `Here is the user's pre-computed financial snapshot (${scope}):\n${JSON.stringify(summaryContext, null, 2)}`,
         },
       ],
-      { temperature: 0.4, maxTokens: 1024 }
+      { temperature: 0.3, maxTokens: 1024 }
     );
 
     return {
       success: true,
       insights: reply.trim(),
       languageCode,
+      scope,
       snapshot: summaryContext,
     };
   } catch (error) {
@@ -359,6 +490,7 @@ export async function askSavingsCoach({
   question,
   languageCode = "en-IN",
   history = [],
+  scope: rawScope = "ALL",
 }) {
   try {
     const { userId } = await auth();
@@ -369,7 +501,8 @@ export async function askSavingsCoach({
       throw new Error("Please enter or speak a question first.");
     }
 
-    const summaryContext = await buildUserFinancialSnapshot(userId);
+    const scope = normalizeScope(rawScope);
+    const summaryContext = await buildUserFinancialSnapshot(userId, scope);
     const langName = LANGUAGE_LABELS[languageCode] || "English";
 
     const safeHistory = Array.isArray(history)
@@ -390,27 +523,30 @@ export async function askSavingsCoach({
         {
           role: "system",
           content: `You are SmartBachat Vani, a friendly, practical Indian personal finance coach.
-Answer the user's question based ONLY on their real financial snapshot below.
+Active filter scope: ${SCOPE_LABELS[scope]}.
+Answer the user's question based ONLY on their pre-computed financial snapshot below.
+STRICT MATH RULE: Never compute, recalculate, or invent shares, balances, or totals. Quote the exact ₹ figures from the snapshot.
 Rules:
 - Respond strictly in ${langName}.
 - Use ₹ for Indian rupees.
 - Be concise, warm, and actionable (under 90 words so it sounds natural when read aloud by Bulbul TTS).
 - Do not use markdown tables or heavy formatting.
-- If the user has no transactions yet for a category they ask about, say so clearly and suggest logging an expense by voice or receipt scan.
+- If the snapshot has no records for what they ask, say so clearly and suggest logging an expense or bill split.
 
-User's current-month snapshot:
+User's pre-computed snapshot (${scope}):
 ${JSON.stringify(summaryContext, null, 2)}`,
         },
         ...safeHistory,
         { role: "user", content: cleanQuestion },
       ],
-      { temperature: 0.35, maxTokens: 1024 }
+      { temperature: 0.3, maxTokens: 1024 }
     );
 
     return {
       success: true,
       answer: reply.trim(),
       languageCode,
+      scope,
     };
   } catch (error) {
     console.error("Sarvam coach Q&A error:", error);
@@ -496,12 +632,13 @@ export async function translateWithMayura({
  * Returns calibrated probability (`overspendRisk`), top leak focus (`primaryLeak`),
  * and ordered health rating (`savingsHealth`).
  */
-export async function analyzeSpendRiskWithPrism() {
+export async function analyzeSpendRiskWithPrism(rawScope = "ALL") {
   try {
     const { userId } = await auth();
     if (!userId) throw new Error("Unauthorized");
 
-    const snapshot = await buildUserFinancialSnapshot(userId);
+    const scope = normalizeScope(rawScope);
+    const snapshot = await buildUserFinancialSnapshot(userId, scope);
 
     const { answers } = await decideWithSarvamPrism({
       model: "sarvam-prism",
@@ -510,21 +647,23 @@ export async function analyzeSpendRiskWithPrism() {
         overspend_risk: {
           type: "noul",
           instructions:
-            "Is this user at risk of overspending their monthly budget or leaking too much on non-essential wants?",
+            scope === "SPLITS"
+              ? "Is this user exposed to significant unsettled shared-bill balances?"
+              : "Is this user at risk of overspending their monthly budget or leaking too much on non-essential wants?",
         },
         primary_leak: {
           type: "choice",
-          instructions: "Which area needs the most attention this month?",
+          instructions: "Which area needs the most attention in this view?",
           criteria: {
             non_essential: "Discretionary wants like food delivery, shopping, or entertainment",
-            recurring: "Recurring subscriptions or repeated monthly charges",
+            recurring: "Recurring subscriptions, renewals, or price hikes",
             budget: "Total spending approaching or exceeding the monthly budget",
-            healthy: "Spending is well-balanced with low leak risk",
+            healthy: "Spending and settlements are well-balanced with low risk",
           },
         },
         savings_health: {
           type: "score",
-          instructions: "Rate the user's overall monthly savings health.",
+          instructions: "Rate the user's overall health in this active view.",
           criteria: ["critical", "weak", "fair", "good", "excellent"],
         },
       },
@@ -539,6 +678,7 @@ export async function analyzeSpendRiskWithPrism() {
     return {
       success: true,
       model: "sarvam-prism",
+      scope,
       riskProbability: Number.isFinite(riskProb)
         ? Math.round(riskProb * 100)
         : null,

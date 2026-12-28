@@ -21,9 +21,11 @@ model User {
   email         String    @unique
   name          String?
   imageUrl      String?
-  transactions  Transaction[]
-  accounts      Account[]
-  budgets       Budget[]
+  transactions   Transaction[]
+  accounts       Account[]
+  budgets        Budget[]
+  sharedExpenses SharedExpense[]
+  settlements    Settlement[]
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -63,6 +65,7 @@ model Transaction {
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   accountId        String
   account          Account           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  sharedExpense    SharedExpense?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -106,4 +109,85 @@ enum RecurringInterval {
   WEEKLY
   MONTHLY
   YEARLY
+}
+
+enum SplitMode {
+  EQUAL
+  PERCENTAGE
+  EXACT_PAISE
+}
+
+enum SplitStatus {
+  PENDING
+  SETTLED
+}
+
+model SharedExpense {
+  id                  String             @id @default(uuid())
+  title               String
+  merchantName        String?
+  category            String
+  totalPaise          Int                // Exact total stored in integer paise (₹1 = 100 paise)
+  splitMode           SplitMode          @default(EQUAL)
+  paidByName          String             @default("You")
+  expenseDate         DateTime
+  isSubscription      Boolean            @default(false)
+  previousAmountPaise Int?               // Prior cycle amount in paise for price-hike detection
+  renewalDate         DateTime?
+  notes               String?
+  userId              String
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactionId       String?            @unique
+  transaction         Transaction?       @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  participants        SplitParticipant[]
+  settlements         Settlement[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@index([userId])
+  @@index([expenseDate])
+  @@map("shared_expenses")
+}
+
+model SplitParticipant {
+  id              String        @id @default(uuid())
+  sharedExpenseId String
+  sharedExpense   SharedExpense @relation(fields: [sharedExpenseId], references: [id], onDelete: Cascade)
+  name            String
+  email           String?
+  isSelf          Boolean       @default(false)
+  sharePaise      Int           // Exact participant share in integer paise
+  percentageBps   Int?          // Optional basis points (10000 = 100.00%)
+  status          SplitStatus   @default(PENDING)
+  settledAt       DateTime?
+  settlements     Settlement[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([sharedExpenseId])
+  @@index([status])
+  @@map("split_participants")
+}
+
+model Settlement {
+  id              String            @id @default(uuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sharedExpenseId String
+  sharedExpense   SharedExpense     @relation(fields: [sharedExpenseId], references: [id], onDelete: Cascade)
+  participantId   String?
+  participant     SplitParticipant? @relation(fields: [participantId], references: [id], onDelete: SetNull)
+  fromName        String
+  toName          String
+  amountPaise     Int               // Exact settlement amount in integer paise
+  status          SplitStatus       @default(PENDING)
+  settledAt       DateTime?
+  note            String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([userId])
+  @@index([sharedExpenseId])
+  @@index([status])
+  @@map("settlements")
 }
