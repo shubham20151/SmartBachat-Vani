@@ -61,7 +61,7 @@ const Dash = () => {
 
         {/* Exact-size centered 3D Spline mascot container (crops out bottom watermark & duplicate button cleanly) */}
         <div className="mt-2 w-full flex justify-center overflow-x-clip">
-          <div className="relative w-[600px] h-[385px] shrink-0 mx-auto translate-x-[30px] overflow-hidden">
+          <div className="relative w-[600px] h-[400px] shrink-0 mx-auto translate-x-[30px] overflow-hidden">
             <Spline
               scene="https://prod.spline.design/nFoKZIIgGXZU8DR0/scene.splinecode"
               className="w-[600px] h-[500px]"

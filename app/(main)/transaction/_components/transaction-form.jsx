@@ -199,10 +199,14 @@ export function AddTransactionForm({
         : "other-expense";
   };
 
-  const applyExtractedTransaction = (payload, toastMessage) => {
+  const applyExtractedTransaction = (rawPayload, toastPrefix) => {
+    const payload = rawPayload?.data || rawPayload;
     if (!payload) return;
     const nextType = payload.type === "INCOME" ? "INCOME" : "EXPENSE";
-    const parsedAmount = Number(payload.amount);
+    const cleanedAmtStr = String(payload.amount ?? "")
+      .replace(/[₹,\s]/g, "")
+      .replace(/^(rs\.?|inr)/i, "");
+    const parsedAmount = Number(cleanedAmtStr);
     const parsedDate = payload.date ? new Date(payload.date) : new Date();
     const safeDate = Number.isNaN(parsedDate.getTime())
       ? new Date()
@@ -210,18 +214,31 @@ export function AddTransactionForm({
     const nextCategory = normalizeCategoryId(payload.category, nextType);
     const nextDescription =
       payload.description || payload.merchantName || getValues("description") || "";
+    const nextAmountStr =
+      Number.isFinite(parsedAmount) && parsedAmount > 0
+        ? String(parsedAmount)
+        : "";
 
-    reset({
-      ...getValues(),
-      type: nextType,
-      amount: Number.isFinite(parsedAmount) ? String(parsedAmount) : "",
-      date: safeDate,
-      description: nextDescription,
-      category: nextCategory,
+    setValue("type", nextType, { shouldValidate: true, shouldDirty: true });
+    setValue("amount", nextAmountStr, { shouldValidate: true, shouldDirty: true });
+    setValue("date", safeDate, { shouldValidate: true, shouldDirty: true });
+    setValue("description", nextDescription, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+    setValue("category", nextCategory, {
+      shouldValidate: true,
+      shouldDirty: true,
     });
 
-    if (toastMessage) {
-      toast.success(toastMessage);
+    if (toastPrefix) {
+      const catLabel =
+        categories.find((c) => c.id === nextCategory)?.name || nextCategory;
+      toast.success(
+        nextAmountStr
+          ? `${toastPrefix}: ₹${nextAmountStr} • ${catLabel}`
+          : toastPrefix
+      );
     }
   };
 
@@ -232,7 +249,7 @@ export function AddTransactionForm({
     if (scannedData?.merchantName) {
       setScannedMerchant(scannedData.merchantName);
     }
-    applyExtractedTransaction(scannedData, "Receipt scanned & fields filled");
+    applyExtractedTransaction(scannedData, "Receipt scanned & filled");
   };
 
   const handleVoiceComplete = (voiceTx) => {
@@ -309,7 +326,10 @@ export function AddTransactionForm({
       <div className="space-y-2">
         <label className="text-sm font-medium">Category</label>
         <Select
-          onValueChange={(value) => setValue("category", value)}
+          key={`cat-${type}-${category || ""}`}
+          onValueChange={(value) =>
+            setValue("category", value, { shouldValidate: true, shouldDirty: true })
+          }
           value={category || ""}
         >
           <SelectTrigger>

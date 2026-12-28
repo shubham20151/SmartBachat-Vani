@@ -254,6 +254,39 @@ export async function getUserTransactions(query = {}) {
   }
 }
 
+// Helper to safely parse amounts like "₹1,245.50", "Rs. 500", or 1245.5
+function parseReceiptAmount(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : NaN;
+  }
+  if (value === null || value === undefined) return NaN;
+  const cleaned = String(value)
+    .replace(/[₹,\s]/g, "")
+    .replace(/^(rs\.?|inr)/i, "")
+    .trim();
+  const match = cleaned.match(/-?\d+(?:\.\d+)?/);
+  return match ? parseFloat(match[0]) : NaN;
+}
+
+// Helper to recursively collect readable text from Sarvam Document AI parse results
+function extractTextFromParsedDoc(node) {
+  if (!node) return "";
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) {
+    return node.map(extractTextFromParsedDoc).filter(Boolean).join("\n");
+  }
+  if (typeof node === "object") {
+    if (typeof node.markdown === "string" && node.markdown.trim()) return node.markdown;
+    if (typeof node.text === "string" && node.text.trim()) return node.text;
+    if (typeof node.content === "string" && node.content.trim()) return node.content;
+    if (Array.isArray(node.blocks)) return extractTextFromParsedDoc(node.blocks);
+    if (Array.isArray(node.pages)) return extractTextFromParsedDoc(node.pages);
+    if (node.result) return extractTextFromParsedDoc(node.result);
+    if (node.data) return extractTextFromParsedDoc(node.data);
+  }
+  return "";
+}
+
 // Scan Receipt using Sarvam Document AI (+ Sarvam-105B fallback normalization)
 export async function scanReceipt(input) {
   try {
@@ -291,16 +324,36 @@ export async function scanReceipt(input) {
     let extracted = null;
     let extractErrorMessage = null;
 
-    // 1. Try Sarvam Document AI structured extract first
+    // 1. Try Sarvam Document AI structured extract first (with async job polling)
     try {
       const extractResult = await extractDocumentWithSarvam(file, receiptSchema, {
         fileName: file.name || "receipt.jpg",
       });
       const candidate =
-        extractResult?.data || extractResult?.result || extractResult;
+        extractResult?.result || extractResult?.data || extractResult;
 
-      if (candidate && candidate.amount !== undefined && candidate.amount !== null) {
-        extracted = candidate;
+      if (candidate && typeof candidate === "object") {
+        const rawAmt =
+          candidate.amount ??
+          candidate.total ??
+          candidate.total_amount ??
+          candidate.grand_total ??
+          candidate.totalAmount ??
+          candidate.bill_amount;
+        if (Number.isFinite(parseReceiptAmount(rawAmt))) {
+          extracted = {
+            ...candidate,
+            amount: rawAmt,
+            merchantName:
+              candidate.merchantName ||
+              candidate.merchant_name ||
+              candidate.merchant ||
+              candidate.vendor ||
+              candidate.store_name ||
+              "",
+            date: candidate.date || candidate.bill_date || candidate.invoice_date,
+          };
+        }
       }
     } catch (extractError) {
       extractErrorMessage = extractError.message;
@@ -310,7 +363,7 @@ export async function scanReceipt(input) {
       );
     }
 
-    // 2. Fallback: parse raw bill text with Sarvam Document AI, then normalize with Sarvam-105B
+    // 2. Fallback: parse raw bill text with Sarvam Document AI (with async job polling), then normalize with Sarvam-105B
     if (!extracted) {
       const parsedDoc = await parseDocumentWithSarvam(file, {
         language: "en-IN",
@@ -318,20 +371,14 @@ export async function scanReceipt(input) {
         fileName: file.name || "receipt.jpg",
       });
 
-      const docText =
-        typeof parsedDoc === "string"
-          ? parsedDoc
-          : parsedDoc?.markdown ||
-            parsedDoc?.text ||
-            parsedDoc?.content ||
-            JSON.stringify(parsedDoc);
+      const docText = extractTextFromParsedDoc(parsedDoc).trim();
 
-      if (!docText || !String(docText).trim()) {
+      if (!docText) {
         return {
           success: false,
           error:
             extractErrorMessage ||
-            "Sarvam Document AI returned empty text for this file.",
+            "Sarvam Document AI could not read text from this image. Try a clearer photo.",
         };
       }
 
@@ -355,7 +402,7 @@ export async function scanReceipt(input) {
 }
 
 Receipt text:
-${String(docText).slice(0, 6000)}`,
+${docText.slice(0, 6000)}`,
           },
         ],
         { temperature: 0.1, maxTokens: 1024 }
@@ -364,8 +411,13 @@ ${String(docText).slice(0, 6000)}`,
       extracted = extractJsonFromText(llmReply);
     }
 
-    const amount = parseFloat(extracted.amount);
-    if (!Number.isFinite(amount)) {
+    const amount = parseReceiptAmount(
+      extracted.amount ??
+        extracted.total ??
+        extracted.total_amount ??
+        extracted.grand_total
+    );
+    if (!Number.isFinite(amount) || amount <= 0) {
       return {
         success: false,
         error: "Could not detect total amount on this receipt.",
@@ -404,7 +456,7 @@ ${String(docText).slice(0, 6000)}`,
       ? extracted.items
           .map((item) => {
             const name = String(item?.name || "").trim();
-            const price = Number(item?.price);
+            const price = parseReceiptAmount(item?.price);
             if (!name || !Number.isFinite(price) || price < 0) return null;
             return { name: name.slice(0, 80), pricePaise: Math.round(price * 100) };
           })
