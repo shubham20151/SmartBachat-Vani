@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { auth } from "@clerk/nextjs/server";
 import { Plus } from "lucide-react";
 import { getDashboardData } from "@/actions/dashboard";
 import { getCurrentBudget } from "@/actions/budget";
@@ -6,17 +8,25 @@ import { getSplitsAndLeaksData } from "@/actions/splits";
 import { BudgetProgress } from "./_components/budget-progress";
 import { SpendBreakdownCard } from "./_components/spend-breakdown-card";
 import { DashboardOverview } from "./_components/transaction-overview";
-import { SarvamInsightsCard } from "./_components/sarvam-insights-card";
-import { SmartSavingsAdvisor } from "./_components/smart-savings-advisor";
 import { SplitsAndLeaksPanel } from "./_components/splits-leaks-panel";
 import { TransactionTable } from "../account/_components/transaction-table";
 import { Button } from "@/components/ui/button";
 
 export default async function DashboardPage() {
-  const [transactions, budgetData, splitsAndLeaks] = await Promise.all([
+  const { userId } = await auth();
+  if (!userId) {
+    redirect("/sign-in");
+  }
+
+  const [transactions, budgetData] = await Promise.all([
     getDashboardData(),
     getCurrentBudget(),
-    getSplitsAndLeaksData().catch(() => ({
+  ]);
+
+  const safeTransactions = transactions || [];
+
+  const splitsAndLeaks = await getSplitsAndLeaksData(safeTransactions).catch(
+    () => ({
       sharedExpenses: [],
       settlements: [],
       settlementSummary: {
@@ -33,10 +43,8 @@ export default async function DashboardPage() {
         duplicateCharges: [],
         totalLeakFlags: 0,
       },
-    })),
-  ]);
-
-  const safeTransactions = transactions || [];
+    })
+  );
 
   const overviewContent = (
     <>
@@ -75,15 +83,13 @@ export default async function DashboardPage() {
         </Link>
       </div>
 
-      {/* Neat 5-Tab Workspace */}
+      {/* Neat 5-Tab Workspace (AI Coach & Deal Finder lazy-loaded on demand) */}
       <SplitsAndLeaksPanel
         sharedExpenses={splitsAndLeaks.sharedExpenses}
         settlements={splitsAndLeaks.settlements}
         settlementSummary={splitsAndLeaks.settlementSummary}
         leakReport={splitsAndLeaks.leakReport}
         overviewContent={overviewContent}
-        coachContent={<SarvamInsightsCard />}
-        dealsContent={<SmartSavingsAdvisor />}
       />
     </div>
   );

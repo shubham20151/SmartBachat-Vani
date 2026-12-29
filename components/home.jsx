@@ -1,10 +1,18 @@
 "use client";
 
 import { useEffect } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button } from "./ui/button";
-import Image from "next/image";
-import Spline from "@splinetool/react-spline";
+
+const Spline = dynamic(() => import("./spline-mascot"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-[600px] h-[400px] flex items-center justify-center">
+      <div className="h-44 w-44 rounded-3xl bg-gradient-to-br from-blue-50 to-slate-100 animate-pulse border border-slate-100" />
+    </div>
+  ),
+});
 
 const Dash = () => {
   useEffect(() => {
@@ -59,7 +67,7 @@ const Dash = () => {
           </a>
         </div>
 
-        {/* Exact-size centered 3D Spline mascot container (crops out bottom watermark & duplicate button cleanly) */}
+        {/* Exact-size centered 3D Spline mascot container (lazy-loaded client-side) */}
         <div className="mt-2 w-full flex justify-center overflow-x-clip">
           <div className="relative w-[600px] h-[400px] shrink-0 mx-auto translate-x-[30px] overflow-hidden">
             <Spline

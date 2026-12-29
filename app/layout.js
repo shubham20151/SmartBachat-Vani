@@ -5,7 +5,8 @@ import { ClerkProvider } from "@clerk/nextjs";
 import { Toaster } from "sonner";
 
 const inter = Inter({
-  subsets: ["latin"]
+  subsets: ["latin"],
+  display: "swap",
 });
 
 export const metadata = {

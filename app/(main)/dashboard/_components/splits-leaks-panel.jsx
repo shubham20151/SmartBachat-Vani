@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -23,6 +24,24 @@ import { Badge } from "@/components/ui/badge";
 import { deleteSharedExpense, markSettlementPaid } from "@/actions/splits";
 import { formatPaiseINR } from "@/lib/split-math";
 import { categoryNames } from "@/data/categories";
+
+const TabSkeleton = () => (
+  <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-3 animate-pulse">
+    <div className="h-5 w-48 rounded bg-slate-200" />
+    <div className="h-4 w-72 rounded bg-slate-100" />
+    <div className="h-28 w-full rounded-lg bg-slate-100" />
+  </div>
+);
+
+const LazySarvamInsightsCard = dynamic(
+  () => import("./sarvam-insights-card").then((m) => m.SarvamInsightsCard),
+  { ssr: false, loading: TabSkeleton }
+);
+
+const LazySmartSavingsAdvisor = dynamic(
+  () => import("./smart-savings-advisor").then((m) => m.SmartSavingsAdvisor),
+  { ssr: false, loading: TabSkeleton }
+);
 
 const MODE_LABELS = {
   EQUAL: "Equal",
@@ -49,8 +68,6 @@ export function SplitsAndLeaksPanel({
     totalLeakFlags: 0,
   },
   overviewContent,
-  coachContent,
-  dealsContent,
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -181,11 +198,11 @@ export function SplitsAndLeaksPanel({
       {/* Overview Tab */}
       {activeTab === "overview" && <div className="space-y-6">{overviewContent}</div>}
 
-      {/* AI Coach Tab */}
-      {activeTab === "coach" && <div>{coachContent}</div>}
+      {/* AI Coach Tab (lazy-loaded on demand) */}
+      {activeTab === "coach" && <LazySarvamInsightsCard />}
 
-      {/* Deal Finder Tab */}
-      {activeTab === "deals" && <div>{dealsContent}</div>}
+      {/* Deal Finder Tab (lazy-loaded on demand) */}
+      {activeTab === "deals" && <LazySmartSavingsAdvisor />}
 
       {/* Splits & Settlements Tab */}
       {activeTab === "splits" && (

@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { request } from "@arcjet/next";
 import aj from "@/lib/arcjet";
+import { checkUser } from "@/lib/checkUser";
 import { db } from "@/lib/prisma";
 import {
   deleteSharedExpenseSchema,
@@ -204,17 +205,16 @@ export async function createSharedExpense(rawInput) {
 /**
  * Fetches all shared expenses, deterministic settlement totals, and
  * subscription renewal/price-hike/duplicate leak flags for the signed-in user.
+ * Accepts optional preloaded serialized transactions to avoid a duplicate DB query.
  */
-export async function getSplitsAndLeaksData() {
+export async function getSplitsAndLeaksData(preloadedTransactions = null) {
   const { userId } = await auth();
   if (!userId) throw new Error("Unauthorized");
 
-  const user = await db.user.findUnique({
-    where: { clerkUserId: userId },
-  });
+  const user = await checkUser();
   if (!user) throw new Error("User not found");
 
-  const [sharedExpenses, transactions] = await Promise.all([
+  const [sharedExpenses, rawTransactions] = await Promise.all([
     db.sharedExpense.findMany({
       where: { userId: user.id },
       include: {
@@ -223,11 +223,13 @@ export async function getSplitsAndLeaksData() {
       },
       orderBy: { expenseDate: "desc" },
     }),
-    db.transaction.findMany({
-      where: { userId: user.id },
-      orderBy: { date: "desc" },
-      take: 250,
-    }),
+    preloadedTransactions
+      ? Promise.resolve(null)
+      : db.transaction.findMany({
+          where: { userId: user.id },
+          orderBy: { date: "desc" },
+          take: 250,
+        }),
   ]);
 
   const serializedExpenses = sharedExpenses.map(serializeSharedExpense);
@@ -240,14 +242,24 @@ export async function getSplitsAndLeaksData() {
     }))
   );
 
-  const serializedTransactions = transactions.map((tx) => ({
-    ...tx,
-    amount: tx.amount.toNumber(),
-    date: tx.date.toISOString(),
-    nextRecurringDate: tx.nextRecurringDate
-      ? tx.nextRecurringDate.toISOString()
-      : null,
-  }));
+  const serializedTransactions = preloadedTransactions
+    ? preloadedTransactions.map((tx) => ({
+        ...tx,
+        amount: Number(tx.amount),
+        date: tx.date instanceof Date ? tx.date.toISOString() : tx.date,
+        nextRecurringDate:
+          tx.nextRecurringDate instanceof Date
+            ? tx.nextRecurringDate.toISOString()
+            : tx.nextRecurringDate || null,
+      }))
+    : rawTransactions.map((tx) => ({
+        ...tx,
+        amount: tx.amount.toNumber(),
+        date: tx.date.toISOString(),
+        nextRecurringDate: tx.nextRecurringDate
+          ? tx.nextRecurringDate.toISOString()
+          : null,
+      }));
 
   const settlementSummary = summarizeSettlements(allSettlements, "You");
   const leakReport = detectSubscriptionLeaks(

@@ -1,6 +1,7 @@
 "use server";
 
 import aj from "@/lib/arcjet";
+import { checkUser } from "@/lib/checkUser";
 import { db } from "@/lib/prisma";
 import { request } from "@arcjet/next";
 import { auth } from "@clerk/nextjs/server";
@@ -138,18 +139,16 @@ export async function getDashboardData() {
   const { userId } = await auth();
   if (!userId) throw new Error("Unauthorized");
 
-  const user = await db.user.findUnique({
-    where: { clerkUserId: userId },
-  });
-
+  const user = await checkUser();
   if (!user) {
     throw new Error("User not found");
   }
 
-  // Get all user transactions
+  // Get user transactions (latest 250 for fast dashboard load)
   const transactions = await db.transaction.findMany({
     where: { userId: user.id },
     orderBy: { date: "desc" },
+    take: 250,
   });
 
   return transactions.map(serializeTransaction);
