@@ -1,7 +1,8 @@
 # SmartBachat Vani
 
 > **Smart bill, budget, bill-splitting & spending-leak tracker with Indic voice**  
-> Built for the **Sarvam Year-End Hackathon** (**Save More Money** track).
+> Built for the **Sarvam Year-End Hackathon** (**Save More Money** track).  
+> **Live Demo:** [https://smartbachatvani.vercel.app](https://smartbachatvani.vercel.app) · **GitHub:** [shubham20151/SmartBachat-Vani](https://github.com/shubham20151/SmartBachat-Vani)
 
 SmartBachat Vani is an Indic-first personal finance and shared-expense companion built with **Next.js 15**, **React 19**, **Prisma + PostgreSQL**, **Clerk**, **Arcjet**, and **all 6 Sarvam AI models**. It combines natural Indian-language voice & receipt workflows with a **strictly deterministic integer-paise math core** so AI handles language, OCR, and coaching while exact code handles every rupee.
 
